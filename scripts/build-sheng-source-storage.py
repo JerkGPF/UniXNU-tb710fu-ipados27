@@ -244,9 +244,11 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     # TB710FU: weak imports outside BootLog.c get no generated defaults, but XNU
     # refuses to link with a weak import undefined. This file holds the explicit
     # fallbacks (currently ml_static_mfree_prepare for NativeRamBlock, whose
-    # provider is a macOS-only patch).
-    fallbacks = device / 'package' / 'Tb710fuStorageFallbacks.cpp'
-    if fallbacks.is_file():
+    # provider is a macOS-only patch). Look it up through package_dirs: with no
+    # --device the script's `device` is the tree, whose package/ is core's.
+    fallbacks = next((directory / 'Tb710fuStorageFallbacks.cpp' for directory in package_dirs
+                      if (directory / 'Tb710fuStorageFallbacks.cpp').is_file()), None)
+    if fallbacks:
         sources.append(fallbacks)
     if args.check_inputs:
         missing = [str(source) for source in sources if not source.is_file()]
