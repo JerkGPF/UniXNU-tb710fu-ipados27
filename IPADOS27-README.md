@@ -2,6 +2,8 @@
 
 目标：给联想小新 Pad Pro GT（TB710FU / SM8650Q-AB 六核 / 8 GB RAM + 128 GB UFS）**免解锁刷入 iPadOS 27**。
 
+> **出处与版权**：本工程硬件层源自 `github.com/limingerf/UniXNU-tb710fu`（作者 limingerf），该仓在导出时**无 LICENSE 文件**；UniXNU core 为 BSD-2-Clause-Patent。本工程为非商业个人研究，完整逐项出处见 **[ATTRIBUTION.md](ATTRIBUTION.md)**，许可证见 [LICENSE](LICENSE)。若你是权利人并要求移除，请开 issue，我会立即处理。
+
 > 原 `README.md` / `STATUS.md` 是上游 macOS 27.3 基线的完整硬件验证记录，**保留不动**——它们是本工程硬件层的证据来源。
 
 ## 工程来源（为什么是干净的）

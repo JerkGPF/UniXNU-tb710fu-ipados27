@@ -24,3 +24,6 @@ inputs/
 *-checkpoints/
 *debug_trace*
 
+
+# local build tool, fetched from official release
+tools/ipsw

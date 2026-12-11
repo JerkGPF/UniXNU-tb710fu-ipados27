@@ -122,11 +122,13 @@ lba_bytes = 4096
 #                       instead of requiring one 5 GiB free run.
 # Evidence: docs/MEMORY_MAP_8GB.md, scripts/check-tb710fu-memory-map.py
 [payload]
-# The FatFs volume DarwinBoot mounts from vendor_boot. iPadOS 27 kernel.macho is ~91.8 MiB
-# (strict prelink 33c16fac...), which does not fit the macOS 86 MiB volume. 112 MiB is the
-# proven size from the previous build (payload.img 117,440,512 B); still inside the 96 MiB
-# encoded-ramdisk / vendor_boot budget per EXECUTION_CONTRACT semantics.
-size_mib = 112
+# The FatFs volume DarwinBoot mounts from vendor_boot. The macOS baseline used 86 MiB.
+# iPadOS 27 must be RE-MEASURED from this clean build: the previous_project measured ~91.8 MiB
+# (kernel 33c16fac...) and needed 112 MiB, but that sha/size is a PRIOR measurement and is NOT
+# trusted here (user requested a fully clean rebuild). Keep 112 MiB as a conservative STARTING
+# value only; replace it with the new kernel's actual size + Data seed + trust + addon before
+# payload build, and confirm encoded ramdisk <= 96 MiB / vendor_boot budget.
+size_mib = 112  # PROVISIONAL: re-derive from clean kernel build, do not treat as final
 # iPadOS 27 (24A446) boot-args = verified TB710FU hardware layer (main fa3f7b0)
 # + official sheng iPadOS27 OS semantics. macOS-only args removed:
 #   apfs-boot-shim / fb-half / gpu-bundle-system / gpu-stock-dvfs / battery /

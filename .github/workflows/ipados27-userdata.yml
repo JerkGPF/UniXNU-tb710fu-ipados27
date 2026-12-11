@@ -1,0 +1,133 @@
+name: TB710FU iPadOS 27 userdata root (backup path)
+
+# BACKUP ONLY — not triggered while the local Linux builder works.
+# This is the macOS fallback for the one step that the UniXNU script marks as
+# Darwin-only (scripts/unixnu/ipsw.py:340 AEA decrypt). The current local Linux
+# builder already solves AEA with blacktop/ipsw v3.1.758 (pure Go), so this
+# workflow is kept ready but idle. See 00-基线盘点与delta清单.md.
+#
+# One-job macOS build for the ~14.5 GiB iPadOS 27 (24A446) userdata root image.
+# It does not run kernel build / strict prelink / payload.
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: UniXNU core commit or branch
+        type: string
+        # 7b12379 includes f383c9f: 4K PAGE_SHIFT guard, window-outside-memory,
+        # dyld shared-region lazy-COW — the fixes the 12-07 report asked for.
+        default: 7b12379
+      unique_chip_id:
+        description: platform seed of THIS device (never stored in the repo)
+        type: string
+        default: '2d18c33177e5f39f'
+      ipsw_url:
+        description: Optional IPSW URL; empty uses the profile remote
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: tb710fu-ipados27-userdata-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  userdata:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      JOBS: 8
+      OS_PROFILE: 27
+      UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+    steps:
+      - name: Check out device sources
+        uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: false
+
+      - name: Check out core sources
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ inputs.core_ref }}
+          path: UniXNU
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Install macOS host tools
+        run: |
+          brew install mtools zstd blacktop/tap/ipsw
+          ok=1
+          for t in python3 mformat mcopy zstd hdiutil ipsw; do
+            command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
+          done
+          test -x /usr/bin/aea || { echo "missing /usr/bin/aea"; ok=0; }
+          [ "$ok" = 1 ] || exit 1
+          echo "host tools OK"
+
+      - name: Build iPadOS 27 userdata root image
+        working-directory: device
+        env:
+          CORE: ${{ github.workspace }}/UniXNU
+          IPSW_URL: ${{ inputs.ipsw_url }}
+        run: |
+          set -euo pipefail
+          python3 "$CORE/unixnu" defconfig tb710fu_ipados27_defconfig -D . --os "$OS_PROFILE"
+          ARGS=(--os "$OS_PROFILE" -D . -j "$JOBS")
+          if [ -n "$IPSW_URL" ]; then
+            ARGS+=(--ipsw "$IPSW_URL")
+          fi
+          python3 "$CORE/unixnu" build userdata "${ARGS[@]}"
+          OUT="$CORE/out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27"
+          ls -lh "$OUT/userdata"
+          python3 - "$OUT/userdata/userdata-root.json" <<'PY'
+          import json, sys
+          p = sys.argv[1]
+          d = json.load(open(p))
+          keys = ('version', 'imageBytes', 'image_bytes', 'windows', 'manifest')
+          print(json.dumps({k: d.get(k) for k in keys}, indent=2)[:4000])
+          PY
+
+      - name: Stage artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          OUT=UniXNU/out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
+          cp "$OUT/userdata/userdata-root.json" artifacts/
+          zstd -T0 -3 --sparse "$OUT/userdata/userdata-root.img" -o artifacts/userdata-root.img.zst
+          ls -lh artifacts
+
+      - name: Upload root image JSON
+        uses: actions/upload-artifact@v4
+        with:
+          name: tb710fu-ipados27-userdata-json
+          path: artifacts/userdata-root.json
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload root image
+        uses: actions/upload-artifact@v4
+        with:
+          name: tb710fu-ipados27-userdata-img
+          path: artifacts/userdata-root.img.zst
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tb710fu-ipados27-userdata-logs
+          path: |
+            UniXNU/out/tb710fu/*/*/logs/*.log
+          if-no-files-found: warn
+          retention-days: 3
