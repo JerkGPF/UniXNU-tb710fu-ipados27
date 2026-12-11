@@ -2,18 +2,22 @@
 """Flash a build's images to TB710FU over EDL 9008, with read-back verification.
 
 Why this exists: `tb710fu.py flash` writes a HyperOS/Android package (boot chain +
-super + wipe scripts). An iPadOS bring-up only needs the boot-chain partitions
-this port owns -- normally slot B (`vendor_boot_b`, `vbmeta_b`) so the stock slot
-A stays bootable. This tool takes an explicit plan instead of guessing:
+super + wipe scripts). An iPadOS bring-up only needs the boot-chain partitions this
+port owns. The chosen slot is A (vendor_boot_a, vbmeta_a): it is the slot the
+device actually boots from, so flashing A is what makes the port take effect.
+That also means slot A no longer holds the stock boot image -- keep the G0 backup
+(vendor_boot_a.img / vbmeta_a.img) so a rollback is a plain write-back.
+
+This tool never guesses partitions; it takes an explicit plan:
 
     ./tools/edl-flash-ipados.py --plan artifacts/flash-plan.json --dry-run
     ./tools/edl-flash-ipados.py --plan artifacts/flash-plan.json --yes
 
 plan JSON shape (written by the packaging stage, one entry per partition):
 
-    {"slot": "b",
-     "images": [{"partition": "vendor_boot_b", "image": "/abs/or/rel/path.img"},
-                {"partition": "vbmeta_b",      "image": "/abs/or/rel/vbmeta.img"}]}
+    {"slot": "a",
+     "images": [{"partition": "vendor_boot_a", "image": "/abs/or/rel/path.img"},
+                {"partition": "vbmeta_a",      "image": "/abs/or/rel/vbmeta.img"}]}
 
 Safety properties (all inherited from the hyperos `tb.flash.Writer`):
   * refuses unique-data partitions (userdata/metadata/...) and any overlap with them

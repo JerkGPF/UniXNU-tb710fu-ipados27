@@ -11,23 +11,25 @@
 - **不含**旧半成品 `UniXNU-tb710fu-iPadOS` 的 32 项未提交诊断改动（自建 NativeUfs/BootLog/Data 链、3 GiB 窗口、initproc-hold、dyld thunk 等偏航产物）。
 - 只叠加 iPadOS 27 delta：os_profile、defconfig、config fragment、kernel_args、payload.adt 身份。
 
-## 当前状态
-**静态骨架已完成并通过设备无关验证**。未构建内核、未预链接、未签名、未刷机、未碰设备。
+## 当前状态（2026-12-11 晚）
+**构建链已打通到 prelink**：内核编译 + 最终链接成功，RELEASE/LTO 参考内核成功，prelink 已进入符号配对（`emit_images`）。
+最后一个已知错误 `Missing prelink dependency: com.apple.driver.AppleCredentialManager` 已修配置、**尚未复验**（按指示暂停构建）。
+**设备侧零写入**，G0 备份未动。
 
-- `00-基线盘点与delta清单.md`：**必读**。完整 delta 清单 + 根因 + 证据 + 待解决阻塞 + 红线 + 静态验证结果。
-- `board.toml`：iPadOS 27 配置（硬件层保留 main 已验证值）。
-- `configs/tb710fu_ipados27_defconfig`：iPadOS 27 source-storage 根链 + TB710FU 硬件 archive。
-- `configs/tb710fu_macos_defconfig`：原基线保留，仅作对照，不再使用。
+> **必读**：`10-完整复盘-2026-12-11.md` —— 完整 review：技术硬结论（macOS ABI 不兼容）、现状、失败-根因-修复全表、风险登记、**A 槽决定**、自动化闭环与下一步。
 
-## 静态验证（2026-12-11，构建机 x86_64）
-- `unixnu status --json` PASS：OS profile / arch / kernelcache_sha256 / prelink policy 均正确切到 24A446。
-- `unixnu defconfig` PASS：识别新 defconfig。
-- 补丁序列 109 项，缺失 0。
+- `00-基线盘点与delta清单.md`：最初的 delta 清单与证据（部分已被后续结论更新，以复盘文档为准）。
+- `board.toml`：iPadOS 27 配置（含 prelink roots 与 A 槽相关说明）。
+- `configs/tb710fu_ipados27_defconfig`：sheng iOS storage 根链。
+- `scripts/`（设备覆盖）：`build-sheng-source-storage.py` / `build-fileset-release-reference.py`。
+- `tools/`：`auto-loop.sh`（9008↔CDC 闭环）、`serial-capture.sh`、`edl-flash-ipados.py`（按 plan 刷写、读回校验）。
 
-## 下一步（顺序，均未执行）
-1. 受控构建：macOS runner 上 `kernel build` + `strict prelink` 到 24A446 kernelcache，验证内核/补丁/ABI 自洽。
-2. Data seed：`--init-data` 首次生成 iPadOS 27 Data 卷，**锁定 UUID**（不要照抄 sheng/macOS 的 UUID——上一个半成品的 16.4 s 早挂正是 UUID 不对）。
-3. G4：UEFI FD + boot/vendor_boot + testkey AVB 重签 + `flash --dry-run`。
+## 下一步（单变量；任一步失败即停）
+1. 复验 prelink 能产出 `kernel.macho`。
+2. 用新内核实测量 `size_mib`（当前 112 MiB 是旧值，标记 PROVISIONAL）。
+3. Data seed 两段式：`--init-data` → 回填 UUID → 重编 → 带 `--data-ramdisk` 终版 prelink。
+4. `unixnu payload` + `vendor_boot --stock <原厂 vendor_boot_a>` + testkey AVB 签名。
+5. `edl-flash-ipados.py --plan … --dry-run` 全绿后，首次真机只写 A 槽（`vendor_boot_a` + `vbmeta_a`）。
 4. 设备侧（需用户在场）：9008 check 实读 128 GB GPT 覆盖几何 → 完整备份 → 授权后写入。
 5. bring-up：UEFI → DarwinBoot → XNU → UFS/root → launchd 顺序取证；优先在"与已验证基线的差异"里找问题，不重走自建链。
 
