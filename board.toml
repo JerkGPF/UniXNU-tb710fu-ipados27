@@ -10,12 +10,11 @@ description = "Lenovo TB710FU: iPadOS 27 (24A446) port on the verified macOS des
 example = false
 
 [components]
-# Keep the verified macOS baseline include set exactly. SoftwareAES/VirtioMmioBlock/
-# VerifiedRoot are NOT selected here on purpose: they would enter archive_plan's
-# `required` set (components with a kernel build recipe) and demand explicit
-# component: entries. In this device the source-storage archive (archive-06)
-# bundles verified_root.c / virtio_block sources itself.
-include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "XnuPrelink", "DarwinBoot"]
+# iPadOS 27 storage stack = sheng's iOS-ABI path (user decision 2026-12-11).
+# ShengUfs is the iOS-native UFS driver; the TB710FU macOS source-storage stack
+# was ABI-incompatible (build-tb710fu-source-storage.py hard-requires macosx).
+# VerifiedRoot/RamBlock back the owner root chain; Arch/SoC/DT components as before.
+include = ["ArmDTPlatform", "ArmCpu", "ShengUfs", "RamBlock", "XnuPrelink", "DarwinBoot"]
 
 [kernel]
 defconfig = "tb710fu_ipados27_defconfig"
@@ -34,17 +33,20 @@ patch_series = [
   "device:patches/pre-os/series",
   "os:patches/xnu/series",
 ]
-# Minimal archive set for the pure iPadOS 27 OS-stack proof (see patch_series note).
-# Kept: corecrypto, DT/CPU platform, libpthread, TB710FU source-storage (root mount
-# is mandatory), fileset reference (24A446 prelink). Deferred one-at-a-time:
-# armcpu/cdc/gop/a750/power/adsp/audio/input/wifi/bt — each needs its device patch.
+# Storage stack: sheng's iOS-ABI path. build-sheng-source-storage.py bundles
+# ShengUfs + RamBlock + VerifiedRoot sources and needs the shipped signed policy
+# headers (scripts/policies/ipados-27.0.1-24A446, UUIDs match the 24A446 profile).
+# TB710FU hardware archives (cdc/gop/a750/power/adsp/audio/input/wifi/bt) are
+# deferred one-at-a-time; they need the device core patches which conflict with
+# darwin26-syscalls (preserved in board.toml.with-device-patches).
 archives = [
   "build-corecrypto-14.py",
   "build-corecrypto-14.py --namespace",
   "component:ArmDTPlatform",
   "component:ArmCpu",
   "build-libpthread-kernel.py",
-  "build-tb710fu-source-storage-archive.py",
+  "component:ShengUfs",
+  "build-sheng-source-storage.py --policy-dir scripts/policies/ipados-27.0.1-24A446",
   "component:RamBlock",
   "build-fileset-release-reference.py --lto",
 ]
