@@ -231,12 +231,46 @@ jobs:
           cp device/configs/tb710fu_ipados27_defconfig artifacts/ 2>/dev/null || true
           ls -lh artifacts
 
+      # The packaging step runs on the developer's machine (it needs the 96 MiB
+      # stock vendor_boot image, which is proprietary and gitignored), so what
+      # has to cross the network is only the prelinked kernel. The full artefact
+      # is ~200 MiB because it carries every mach.* under tree/build; at the
+      # developer's real downstream rate that takes an hour. This packs just the
+      # file `unixnu payload` consumes into one small archive.
+      - name: Pack the prelinked kernel for transfer
+        if: always()
+        run: |
+          set -euo pipefail
+          OUT=core/out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
+          K="$OUT/kernel/kernel.macho"
+          mkdir -p artifacts
+          if [ -f "$K" ]; then
+            ls -l "$K"
+            python3 - "$K" artifacts/kernel.macho.xz <<'PY'
+          import lzma, pathlib, sys
+          src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          data = src.read_bytes()
+          # preset 9 | EXTREME: this is a one-shot transfer, spend the CPU.
+          packed = lzma.compress(data, format=lzma.FORMAT_XZ, preset=9 | lzma.PRESET_EXTREME)
+          dst.write_bytes(packed)
+          print(f'{len(data)/2**20:8.2f} MiB -> {len(packed)/2**20:8.2f} MiB  {dst}')
+          PY
+          else
+            echo "no prelinked kernel at $K (prelink did not reach its output)"
+            find "$OUT" -maxdepth 3 -name 'kernel.macho' -o -maxdepth 3 -name 'mach.*.noctf' | head
+          fi
+
       - name: Upload kernel and prelink artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tb710fu-ipados27-kernel-${{ github.run_id }}
-          path: artifacts/
+          path: |
+            artifacts/kernel.macho.xz
+            artifacts/*.adt
+            artifacts/*.json
+            artifacts/*.dbr
+            artifacts/tb710fu_ipados27_defconfig
           if-no-files-found: warn
           retention-days: 14
 
