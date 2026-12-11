@@ -171,6 +171,15 @@ jobs:
           echo "=== payload budget: 86 MiB (vendor_boot partition is 96 MiB) ==="
           find "$OUT" -type f \( -name "kernel.macho" -o -name "kernelcache*" -o -name "payload.img" \) \
             -exec ls -l {} + 2>/dev/null | awk '{printf "%9.2f MiB  %s\n", $5/1048576, $9}' | sort -rn
+          # The linked kernel keeps an import table for every weak import that no
+          # archive defined, and the prelinker refuses such an image ("Chained
+          # fixup imports are not supported") before matching anything. List them
+          # here so a failure names the missing stub instead of costing a round.
+          for k in $(find "$OUT/tree/build" -name "mach.*.noctf" -type f 2>/dev/null | head -3); do
+            echo "=== undefined symbols in $(basename "$k") ==="
+            nm -u "$k" 2>/dev/null | sed 's/^ *//' | sort -u | head -60
+            echo "--- total: $(nm -u "$k" 2>/dev/null | wc -l | tr -d ' ')"
+          done
 
       - name: Collect and stage artifacts
         if: always()
@@ -182,18 +191,23 @@ jobs:
           import pathlib, shutil, sys
           src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
           suffixes = {'.macho', '.img', '.dbr', '.adt', '.json', '.sha256', '.plist'}
-          # The kernel is the whole point of this run: never skip it for size.
+          # The linked kernel lives under tree/build/xnu/ios-obj/..., which the old
+          # walker skipped wholesale - so no artefact ever contained the very file
+          # the prelink step reads, and its size and imports could never be
+          # inspected. Keep every mach.* produced there.
           always = ('kernel.macho', 'kernelcache', 'payload.img')
           names = ('kernelcache', 'kernel.macho', 'payload', 'data')
           if src.is_dir():
               for path in src.rglob('*'):
-                  if not path.is_file() or 'tree/build' in str(path):
+                  if not path.is_file():
                       continue
-                  keep = path.name in always or path.name.startswith(names)
+                  in_build = 'tree/build' in str(path)
+                  is_kernel = path.name.startswith('mach.')
+                  if in_build and not is_kernel:
+                      continue
+                  keep = is_kernel or path.name in always or path.name.startswith(names)
                   if not keep and path.suffix not in suffixes:
                       continue
-                  # Everything except the kernel and the prelinked cache stays
-                  # under 400 MiB so the artifact bundle remains sane.
                   if not keep and path.stat().st_size > 400 * 2**20:
                       continue
                   target = dst / path.name
