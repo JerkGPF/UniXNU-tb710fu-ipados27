@@ -16,37 +16,34 @@
 # device initializes, no software path can re-enter EDL -> hold Vol+ and plug USB.
 #
 # Usage:
-#   tools/auto-loop.sh --package <dir> --rounds 3 [--flash] [--chip <serial>]
+#   tools/auto-loop.sh --plan <flash-plan.json> --rounds 3 [--flash]
 #
-#   --package DIR   output of `tb710fu.py package` (contains the flash manifest)
-#   --rounds N      max loop iterations (default 1 = one pass, no flashing unless --flash)
+#   --plan FILE     flash-plan.json: [{partition, image}, ...] (see tools/edl-flash-ipados.py)
+#   --rounds N      max loop iterations (default 1 = one pass, read-only unless --flash)
 #   --flash         actually write to the tablet (default: dry-run, read-only)
-#   --chip SERIAL   EDL chip serial to require before writing (safety)
 #   --logdir DIR    where per-round logs go (default logs/auto)
 #
-# SAFETY: without --flash this script never writes. With --flash it calls the
-# reference tool's `flash --dry-run` first and aborts unless that passes.
+# SAFETY: without --flash this script never writes. With --flash it runs the
+# flasher's --dry-run first (full GPT/overlap/fit validation) and aborts unless
+# that passes; every write is read back and sha256-compared.
 
 set -eu
 
-PKG=""; ROUNDS=1; FLASH=0; CHIP=""; LOGDIR="logs/auto"; WAIT_CDC=90
+PLAN=""; ROUNDS=1; FLASH=0; LOGDIR="logs/auto"; WAIT_CDC=90
 while [ $# -gt 0 ]; do
   case "$1" in
-    --package) PKG="$2"; shift 2;;
+    --plan) PLAN="$2"; shift 2;;
     --rounds) ROUNDS="$2"; shift 2;;
     --flash) FLASH=1; shift;;
-    --chip) CHIP="$2"; shift 2;;
     --logdir) LOGDIR="$2"; shift 2;;
     --wait) WAIT_CDC="$2"; shift 2;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0;;
     *) echo "unknown arg: $1" >&2; exit 2;;
   esac
 done
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-# HERE = .../repo/UniXNU-tb710fu-ipados27-clean ; the flash tool lives in the
-# sibling repo/ directory.
-EDL_TOOL="${EDL_TOOL:-$HERE/../tb710fu-hyperos/tools/tb710fu.py}"
+FLASHER="$HERE/tools/edl-flash-ipados.py"
 mkdir -p "$LOGDIR"
 
 say() { printf '[auto-loop %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
@@ -77,19 +74,19 @@ send_edl() { # $1=port
 }
 
 flash_pkg() {
-  [ -n "$PKG" ] || { say "ERROR: --package not given, cannot flash"; return 1; }
-  [ -f "$EDL_TOOL" ] || { say "ERROR: EDL tool not found: $EDL_TOOL"; return 1; }
+  [ -n "$PLAN" ] || { say "ERROR: --plan not given, cannot flash"; return 1; }
+  [ -f "$FLASHER" ] || { say "ERROR: flasher not found: $FLASHER"; return 1; }
   if [ "$FLASH" != 1 ]; then
-    say "DRY-RUN: would flash $PKG (pass --flash to write)"
-    python3 "$EDL_TOOL" flash --dry-run --package "$PKG" 2>&1 | tail -20 || true
+    say "DRY-RUN: validating $PLAN (pass --flash to write)"
+    python3 "$FLASHER" --plan "$PLAN" --dry-run 2>&1 | tail -20 || true
     return 0
   fi
   say "checking flash plan (dry-run first)"
-  if ! python3 "$EDL_TOOL" flash --dry-run --package "$PKG"; then
+  if ! python3 "$FLASHER" --plan "$PLAN" --dry-run; then
     say "ERROR: dry-run failed; refusing to write"; return 1
   fi
-  say "flashing $PKG (confirmation words piped from this loop's authorization)"
-  printf 'flash\nwipe\n' | python3 "$EDL_TOOL" flash --package "$PKG"
+  say "flashing $PLAN"
+  python3 "$FLASHER" --plan "$PLAN" --yes
 }
 
 wait_for() { # $1=target state, $2=seconds
@@ -102,7 +99,7 @@ wait_for() { # $1=target state, $2=seconds
 }
 
 # --- main loop -------------------------------------------------------------
-say "package=${PKG:-<none>} rounds=$ROUNDS flash=$FLASH"
+say "plan=${PLAN:-<none>} rounds=$ROUNDS flash=$FLASH"
 say "initial state: $(state)  usb: $(usb_ids | tr '\n' ' ')"
 
 round=1
@@ -119,7 +116,7 @@ while [ "$round" -le "$ROUNDS" ]; do
       # Extract the last panic/stop point for the operator summary.
       grep -nE "panic|Panic|SIGSEGV|EXC_|stop point|assert|TIMEOUT|disk[0-9]: device is not ready" "$R/console.log" 2>/dev/null | tail -20 > "$R/stop-points.txt" || true
       say "stop points: $(wc -l < "$R/stop-points.txt" 2>/dev/null || echo 0) lines -> $R/stop-points.txt"
-      if [ "$FLASH" = 1 ] && [ -n "$PKG" ]; then
+      if [ "$FLASH" = 1 ] && [ -n "$PLAN" ]; then
         send_edl "$PORT"
         if wait_for EDL "$WAIT_CDC"; then
           say "entered EDL via console"; flash_pkg || say "flash failed"
@@ -127,7 +124,7 @@ while [ "$round" -le "$ROUNDS" ]; do
           say "ERROR: did not reach EDL after 'edl'; state=$(state)"; 
         fi
       else
-        say "read-only round: not sending edl (pass --flash --package to cycle)"
+        say "read-only round: not sending edl (pass --flash --plan to cycle)"
       fi
       ;;
     EDL)
