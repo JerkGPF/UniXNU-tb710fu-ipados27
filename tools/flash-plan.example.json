@@ -1,0 +1,14 @@
+{
+  "_comment": [
+    "flash-plan.json 模板（A 槽）。edl-flash-ipados.py --plan 读这个文件。",
+    "slot=a：写 vendor_boot_a + vbmeta_a。这是设备实际启动槽，写完即生效。",
+    "镜像路径相对本文件所在目录；打包阶段应把真实产物路径填进来。",
+    "先跑 --dry-run 做 GPT/重叠/容量校验；--verify-only 可只读比对现有内容。",
+    "回滚：把 .local/stock/vendor_boot_a.bin 与 vbmeta_a.bin 按同名分区写回。"
+  ],
+  "slot": "a",
+  "images": [
+    { "partition": "vendor_boot_a", "image": "../out/tb710fu-ipados27/vendor_boot.signed.img" },
+    { "partition": "vbmeta_a", "image": "../out/tb710fu-ipados27/vbmeta.img" }
+  ]
+}

@@ -229,7 +229,6 @@ kernel_args = [
   "native-source-storage=1",
   "native-ufs-root=1",
   "tb710fu-cdc=1",
-  "tb710fu-root-partition=unixnu",
   "smp=1",
   "armcpu-spi-ipi=1",
   "armcpu-self-ipi=1",

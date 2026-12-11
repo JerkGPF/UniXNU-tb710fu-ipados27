@@ -34,6 +34,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -51,7 +52,7 @@ def load_tb(hyperos: Path):
     return flash, sources
 
 
-def read_plan(path: Path) -> list[dict]:
+def read_plan(path: Path, require_images: bool = True) -> list[dict]:
     if not path.is_file():
         sys.exit(f"没有刷写计划：{path}\n"
                  "先跑打包阶段生成 flash-plan.json，或用 --plan 指定；"
@@ -64,8 +65,13 @@ def read_plan(path: Path) -> list[dict]:
     for entry in images:
         part = entry.get("partition")
         img = entry.get("image")
-        if not part or not img:
-            sys.exit(f"{path}: 条目缺少 partition/image: {entry}")
+        if not part:
+            sys.exit(f"{path}: 条目缺少 partition: {entry}")
+        if not img:
+            if require_images:
+                sys.exit(f"{path}: 条目缺少 image: {entry}")
+            out.append({"partition": part, "image": None})
+            continue
         p = Path(img)
         if not p.is_absolute():
             p = (path.parent / p).resolve()
@@ -73,6 +79,51 @@ def read_plan(path: Path) -> list[dict]:
             sys.exit(f"镜像不存在：{p}（分区 {part}）")
         out.append({"partition": part, "image": p})
     return out
+
+
+def verify_only(flash, src, plan: list[dict], args) -> int:
+    """Read each planned partition and compare it with --compare. Writes nothing."""
+    if args.keep_reads:
+        reads = args.keep_reads
+        reads.mkdir(parents=True, exist_ok=True)
+    else:
+        reads = Path(tempfile.mkdtemp(prefix="edl-verify-"))
+    results, bad = [], 0
+    for item in plan:
+        name = item["partition"]
+        # Same cheap guard as a write: present once, not a unique-data partition.
+        flash.target(src, name, 4096)
+        path = reads / f"{name}.bin"
+        print(f"  读 {name} …", flush=True)
+        src.read_partition(name, str(path))
+        got = {"bytes": path.stat().st_size, "sha256": flash.file_sha256(path)}
+        line = {"partition": name, **got}
+        if args.compare:
+            expected_path = args.compare / f"{name}.bin"
+            if expected_path.is_file():
+                want = {"bytes": expected_path.stat().st_size, "sha256": flash.file_sha256(expected_path)}
+                line["expected"] = want
+                if want["bytes"] == got["bytes"] and want["sha256"] == got["sha256"]:
+                    line["verdict"] = "SAME"
+                else:
+                    line["verdict"] = "DIFF"
+                    bad += 1
+            else:
+                line["verdict"] = "NO-EXPECTED"
+        else:
+            line["verdict"] = "READ"
+        results.append(line)
+        mark = {"SAME": "== 与原厂一致", "DIFF": "!! 不一致", "NO-EXPECTED": "?? 对照缺失", "READ": "已读出"}[line["verdict"]]
+        print(f"    {name:14} {got['bytes']:>10} B  {got['sha256'][:16]}…  {mark}")
+
+    report = reads / "verify.json"
+    report.write_text(json.dumps(results, indent=2) + "\n")
+    print(f"\n结果已写入 {report}")
+    if args.compare:
+        same = sum(1 for r in results if r["verdict"] == "SAME")
+        print(f"一致 {same} / 不一致 {bad} / 对照缺失 {sum(1 for r in results if r['verdict']=='NO-EXPECTED')}")
+    print("只读模式：没有写入任何分区，平板仍留在 9008（需要退出就断电重插或长按电源）。")
+    return 0 if bad == 0 else 1
 
 
 def main() -> int:
@@ -83,6 +134,12 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="连上平板完整校验并打印计划，不写入")
     ap.add_argument("--yes", action="store_true", help="不交互确认（自动化循环用）")
     ap.add_argument("--no-reset", action="store_true", help="写完后留在 9008")
+    ap.add_argument("--verify-only", action="store_true",
+                    help="只读：把计划里各分区的现有内容读出来算 sha256 并与 --compare 比对，一个字节都不写")
+    ap.add_argument("--compare", type=Path,
+                    help="--verify-only 的对照目录：里面按 <分区>.bin 存放期望内容（例如 9008 备份目录）")
+    ap.add_argument("--keep-reads", type=Path,
+                    help="--verify-only 时把读出的内容留在该目录（默认读到临时目录后删除）")
     ap.add_argument("--save-current", type=Path,
                     help="写之前把这些分区现在的镜像读出来存到这里（回滚用；默认 logs/edl-current-<时间>）")
     ap.add_argument("--no-save-current", action="store_true",
@@ -90,12 +147,17 @@ def main() -> int:
     args = ap.parse_args()
 
     flash, sources = load_tb(args.hyperos)
-    plan = read_plan(args.plan)
+    plan = read_plan(args.plan, require_images=not args.verify_only)
 
-    print(f"计划写 {len(plan)} 个分区：")
-    for item in plan:
-        size = item["image"].stat().st_size
-        print(f"  {item['partition']:16} <- {item['image']} ({size / 2**20:.2f} MiB)")
+    if args.verify_only:
+        print(f"只读校验 {len(plan)} 个分区（不写入）：")
+        for item in plan:
+            print(f"  {item['partition']}")
+    else:
+        print(f"计划写 {len(plan)} 个分区：")
+        for item in plan:
+            size = item["image"].stat().st_size
+            print(f"  {item['partition']:16} <- {item['image']} ({size / 2**20:.2f} MiB)")
 
     work = Path(os.environ.get("TMPDIR", "/tmp")) / f"edl-ipados-{time.strftime('%Y%m%d-%H%M%S')}"
     work.mkdir(parents=True, exist_ok=True)
@@ -105,7 +167,15 @@ def main() -> int:
 
     loader = sources.find_loader(args.loader)
     print(f"9008 加载器 {loader}\n日志 {log}", flush=True)
-    src = sources.EdlSource(loader, log)
+    try:
+        src = sources.EdlSource(loader, log)
+    except sources.SourceError as error:
+        print(f"\n没连上 9008：{error}", file=sys.stderr)
+        print("平板需要进入 EDL（05c6:9008）后再运行本命令；只读校验同样要求连上设备。", file=sys.stderr)
+        return 3
+
+    if args.verify_only:
+        return verify_only(flash, src, plan, args)
 
     writer = flash.Writer(src, str(work))
 

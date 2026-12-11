@@ -25,11 +25,11 @@
 - `tools/`：`auto-loop.sh`（9008↔CDC 闭环）、`serial-capture.sh`、`edl-flash-ipados.py`（按 plan 刷写、读回校验）。
 
 ## 下一步（单变量；任一步失败即停）
-1. 复验 prelink 能产出 `kernel.macho`。
-2. 打包路线先决策：payload 上限 **86 MiB**（vendor_boot 分区 96 MiB，实测），内核裸 142.7 MiB → 必须 LZMA 到 ~22.5 MiB；core `unixnu payload` 不压缩，DarwinBoot 需 `ci_firmware.py build --lzma`。
+1. 复验 prelink 能产出 `kernel.macho`，并取回内核真实体积。
+2. 打包：`tools/pack-payload-lzma.py`（已实现并自测）把内核压成 LZMA_ALONE 并重建 86 MiB FAT；固件需按 `ci_firmware.py build --lzma` 重出，DarwinBoot 才认。
 3. Data seed 两段式：`--init-data` → 回填 UUID → 重编 → 带 `--data-ramdisk` 终版 prelink。
-4. `unixnu payload`（压缩内核）+ `vendor_boot --stock <备份里的 vendor_boot_a.bin>` + testkey AVB 签名。
-5. `edl-flash-ipados.py --plan … --dry-run` 全绿后，首次真机只写 A 槽（`vendor_boot_a` + `vbmeta_a`）。
+4. `vendor_boot --stock .local/stock/vendor_boot_a.bin` + testkey AVB 签名，产物填入 `tools/flash-plan.example.json` 同格式的计划。
+5. `edl-flash-ipados.py --plan … --dry-run` 全绿 →（可选）`--verify-only --compare .local/stock` 只读核对 A 槽 → 首次真机只写 `vendor_boot_a` + `vbmeta_a`。
 4. 设备侧（需用户在场）：9008 check 实读 128 GB GPT 覆盖几何 → 完整备份 → 授权后写入。
 5. bring-up：UEFI → DarwinBoot → XNU → UFS/root → launchd 顺序取证；优先在"与已验证基线的差异"里找问题，不重走自建链。
 
