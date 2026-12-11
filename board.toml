@@ -10,7 +10,11 @@ description = "Lenovo TB710FU: iPadOS 27 (24A446) port on the verified macOS des
 example = false
 
 [components]
-include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "XnuPrelink", "DarwinBoot"]
+# Components needed by the iPadOS 27 owner root chain (same set as official sheng):
+# VirtioMmioBlock provides native_verified_block_*; VerifiedRoot is its dependency;
+# SoftwareAES backs CONFIG_XNU_CRYPTO_BOOTSTRAP="source". These are OS-layer
+# components, not TB710FU hardware patches.
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "VirtioMmioBlock", "RamBlock", "VerifiedRoot", "XnuPrelink", "DarwinBoot"]
 
 [kernel]
 defconfig = "tb710fu_ipados27_defconfig"

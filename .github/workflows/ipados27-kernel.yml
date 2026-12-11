@@ -16,9 +16,12 @@ on:
   workflow_dispatch:
     inputs:
       core_ref:
-        description: UniXNU core commit (must include lazy-COW fix f383c9f)
+        description: UniXNU core commit (MUST match device upstream.lock.json revision)
         type: string
-        default: 7b1237932be1c66c85b39ddb702e1473deb1cc3b
+        # The device source-storage archive checks framework revision against
+        # upstream.lock.json. Use the locked commit; the lazy-COW fix (f383c9f)
+        # is a separate single-variable upgrade AFTER this baseline builds.
+        default: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
       unique_chip_id:
         description: platform seed of THIS device (device property, not a secret)
         type: string
