@@ -19,8 +19,16 @@
 - 本工程**只借鉴机制与思路，未复制其代码**（刷机命令由本机参考仓只读使用，不含在本工程的构建产物中）。
 
 ## 4. UniXNU-sheng — `https://github.com/UniXNU/UniXNU-sheng`
-- 角色：官方维护的 iPadOS 27 设备（SM8550），用于参考 `sheng_ipados27_defconfig` 与 `board.toml` 的 iPadOS 27 OS 侧配置逻辑。
-- 许可证：以该仓自身声明为准；本工程参考其配置结构，不整体复制其源码。
+- 角色：官方维护的 iPadOS 27 设备（SM8550）。本工程采用其 **iOS-ABI 存储栈**作为 iPadOS 27 的根存储方案（TB710FU 的 macOS 存储脚本硬性要求 macosx ABI，无法用于 iPadOS）。
+- **本工程实际包含的 sheng 源文件**（`package/` 下，用于 `build-sheng-source-storage.py` 的 `device_source()`）：
+  `BootLog.c`、`BootReset.c`、`SourceStorage.cpp`、`SourceRootPolicies.cpp`、`SourceRootBinding.cpp`、`BootProcessProbe.c`、`BootUiTraceProbe.c`、`BootProcessWorker.c`、`BootWatchdogPolicy.c`、`BootDiagExport.c`、`WifiFirmware.c`、`BluetoothFirmware.c`
+- 另含 `scripts/policies/ipados-27.0.1-24A446/**`（24A446 签名 policy 头，OS/SystemOS 的 volume UUID `2F8E6EED…`/`F914C62A…` 与 OS profile 一致，属设备无关的系统镜像元数据）。
+- 许可证：以该仓自身声明为准。若权利人要求，可删除相关文件。
+
+## 4b. UniXNU/ShengUfs — `https://github.com/UniXNU/ShengUfs`
+- 角色：iOS-ABI 原生 UFS 驱动，本工程 **vendoring** 全部源码于 `drivers/ShengUfs/`（35 文件，官方 commit `8f7ea0f`）。
+- 许可证：**BSD 2-Clause**（`Copyright (c) 2026, blu-sharky`），许可证原文见 `drivers/ShengUfs/LICENSE`。
+- 本工程对其做了两处 `TB710FU` 安全修复（`gScratch` 32 KiB、`readPolicyTable` 读 `sizeof(gScratch)`），修复原因写在文件注释里。
 
 ## 5. blacktop/ipsw — `https://github.com/blacktop/ipsw`
 - 角色：Linux 版 AEA 解密工具（`tools/ipsw`，v3.1.758，从官方 release 下载）。
