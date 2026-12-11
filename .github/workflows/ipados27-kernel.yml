@@ -1,0 +1,150 @@
+name: TB710FU iPadOS 27 kernel + strict prelink
+
+# Official macOS path for the iPadOS 27 (24A446) port. The local Linux builder
+# proved the patch set applies and XNU compiles (529 sources, 0 failures) but
+# hit sandbox utime/delete restrictions and a bootstrap link.filelist cycle;
+# this workflow uses the verified macOS toolchain instead.
+#
+# Two-stage Data UUID binding (runtime.py:bind_seed):
+#   stage 1: build kernel with the bootstrap UUID in defconfig;
+#            prelink --init-data generates the real Data seed and rewrites
+#            out/.../.config with its true UUID.
+#   stage 2: rebuild kernel using the rewritten .config (NO defconfig re-run,
+#            which would overwrite the bound UUID); prelink --data-ramdisk.
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: UniXNU core commit (must include lazy-COW fix f383c9f)
+        type: string
+        default: 7b1237932be1c66c85b39ddb702e1473deb1cc3b
+      unique_chip_id:
+        description: platform seed of THIS device (device property, not a secret)
+        type: string
+        default: '2d18c33177e5f39f'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: tb710fu-ipados27-kernel-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  OS_PROFILE: 27
+  UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  kernel:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - name: Check out device project
+        uses: actions/checkout@v4
+        with:
+          path: device
+          persist-credentials: false
+
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ inputs.core_ref }}
+          path: core
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install host tools
+        run: |
+          brew install mtools zstd blacktop/tap/ipsw
+          for t in python3 mformat mcopy zstd ipsw; do command -v "$t" || exit 1; done
+          echo "host tools OK"
+
+      - name: Select config and fetch inputs
+        working-directory: core
+        run: |
+          set -euo pipefail
+          python3 ./unixnu defconfig tb710fu_ipados27_defconfig -D ../device --os "$OS_PROFILE"
+          python3 ./unixnu fetch -D ../device --os "$OS_PROFILE"
+
+      - name: Stage 1 - build native kernel
+        working-directory: core
+        run: python3 ./unixnu build kernel -D ../device --os "$OS_PROFILE" -j 6
+
+      - name: Stage 1 - strict prelink with first Data seed
+        working-directory: core
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+        run: |
+          set -euo pipefail
+          python3 ./unixnu prelink -D ../device --os "$OS_PROFILE" --init-data \
+            --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" -j 6
+          OUT=out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
+          echo "=== bound Data UUID in generated .config ==="
+          grep OWNER_DATA_VOLUME_UUID "$OUT/.config"
+          echo "=== Data seed artifacts ==="
+          find "$OUT" -maxdepth 2 -name "data*.dbr" -o -name "*.dmg" | head
+
+      - name: Stage 2 - rebuild kernel with the bound Data UUID
+        working-directory: core
+        run: |
+          set -euo pipefail
+          echo "Reusing rewritten .config (no defconfig re-run):"
+          grep OWNER_DATA_VOLUME_UUID out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27/.config
+          python3 ./unixnu build kernel -D ../device --os "$OS_PROFILE" -j 6
+
+      - name: Stage 2 - final strict prelink
+        working-directory: core
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+        run: |
+          set -euo pipefail
+          OUT=out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
+          SEED=$(find "$OUT" -name "data-*.dbr" -o -name "data.dbr" | head -1)
+          echo "Data seed: $SEED"
+          python3 ./unixnu prelink -D ../device --os "$OS_PROFILE" \
+            --data-ramdisk "$SEED" --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" -j 6
+
+      - name: Collect and stage artifacts
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          OUT=core/out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
+          if [ -d "$OUT" ]; then
+            find "$OUT" -maxdepth 3 -type f \( -name "kernel.macho" -o -name "*.json" -o -name "data*.dbr" -o -name "*.adt" \) \
+              -exec cp {} artifacts/ \; 2>/dev/null || true
+          fi
+          cp device/configs/tb710fu_ipados27_defconfig artifacts/ 2>/dev/null || true
+          ls -lh artifacts
+
+      - name: Upload kernel and prelink artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tb710fu-ipados27-kernel-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tb710fu-ipados27-logs-${{ github.run_id }}
+          path: core/out/tb710fu/*/*/logs/*.log
+          if-no-files-found: warn
+          retention-days: 7
