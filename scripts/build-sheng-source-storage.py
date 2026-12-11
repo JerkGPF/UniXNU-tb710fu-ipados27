@@ -293,25 +293,37 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                             if (directory / name).is_file()), None)
         if diag_header:
             inputs[str(diag_header)] = build.sha(diag_header)
-    # Fail here, not in the kernel link 20 minutes later, when two objects in
-    # this archive define the same global. Tb710fuStorageFallbacks.o stubbed
-    # native_ram_block_gpu_addon while NativeRamBlock.late.o already defined it
-    # (NativeRamBlock.cpp:693) - both land in this archive, and the kernel link
-    # reported "duplicate symbol" only after the full compile of everything.
+    # Guard the stubs, not every duplicate in the archive.
+    #
+    # Two members of this archive legitimately define the same symbol: the
+    # generated BootLogDefaults.c carries zero defaults for every weak import
+    # BootLog.c declares, and NativeUfs.cpp defines the real thing for many of
+    # them. ld resolves that per member (it only loads one to satisfy an
+    # undefined symbol), so it is not an error - an earlier version of this
+    # check treated it as one and blocked a build that would have linked.
+    #
+    # What IS fatal is a *stub* colliding with a real definition, which is what
+    # happened when package/Tb710fuStorageFallbacks.cpp declared
+    # native_ram_block_gpu_addon while NativeRamBlock.cpp:693 already defined it:
+    # both members get pulled in for other reasons, so the duplicate reaches the
+    # kernel link. Check exactly that shape.
     owners = {}
     for obj in objects:
         names = subprocess.run(['xcrun', 'nm', '-gUj', str(obj)], text=True,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
         for name in {line.strip() for line in names.splitlines() if line.strip()}:
             owners.setdefault(name, []).append(obj.name)
-    clash = {name: objs for name, objs in owners.items() if len(objs) > 1}
+    stubs = {obj.name for obj in objects if obj.name.startswith('Tb710fuStorageFallbacks')}
+    clash = {name: objs for name, objs in owners.items()
+             if len(objs) > 1 and stubs & set(objs)}
     if clash:
         detail = '\n'.join(f'  {name}: {", ".join(sorted(objs))}'
                            for name, objs in sorted(clash.items()))
         raise SystemExit(
-            f'{len(clash)} symbol(s) defined twice inside this archive:\n{detail}\n'
-            'Drop the stub in package/Tb710fuStorageFallbacks.cpp - a stub is only '
-            'correct for a symbol nothing else in the archive list defines.')
+            f'{len(clash)} stub symbol(s) collide with a real definition in this '
+            f'archive:\n{detail}\n'
+            'Drop those stubs from package/Tb710fuStorageFallbacks.cpp - a stub is '
+            'only correct for a symbol that nothing else defines.')
 
     archive = out / 'libShengSourceStorage.a'
     archive.unlink(missing_ok=True)
