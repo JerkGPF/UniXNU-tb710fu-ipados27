@@ -25,11 +25,24 @@ on:
       unique_chip_id:
         description: >-
           Platform seed of THIS device (device property, not a secret).
-          Mandatory: the previous port's board.toml marks it "required" and no
-          value is committed or recoverable from either repo. A wrong seed makes
-          the owner-Data volume unreadable. Keep it in a repository secret.
+          Required only when data_seed=full. No value is committed or recoverable
+          from either repo, and a wrong seed makes the owner-Data volume
+          unreadable, so it is never guessed. Keep it in a repository secret.
         type: string
-        required: true
+        required: false
+        default: ''
+      data_seed:
+        description: >-
+          verify = one kernel build + one prelink, NO Data seed, so the run
+          proves the pipeline (kernel.macho produced, its size measured) without
+          the device seed; the images are NOT flashable. full = the two-stage
+          Data UUID binding, which needs unique_chip_id and produces the images
+          that may be flashed.
+        type: choice
+        options:
+          - verify
+          - full
+        default: verify
 
 permissions:
   contents: read
@@ -106,21 +119,31 @@ jobs:
         working-directory: core
         run: python3 ./unixnu build kernel -D ../device --os "$OS_PROFILE" -j 6
 
-      - name: Stage 1 - strict prelink with first Data seed
+      - name: "Stage 1 - strict prelink (verify mode without a seed, full mode with --init-data)"
         working-directory: core
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+          DATA_SEED: ${{ inputs.data_seed }}
         run: |
           set -euo pipefail
-          python3 ./unixnu prelink -D ../device --os "$OS_PROFILE" --init-data \
-            --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" -j 6
           OUT=out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
-          echo "=== bound Data UUID in generated .config ==="
-          grep OWNER_DATA_VOLUME_UUID "$OUT/.config"
-          echo "=== Data seed artifacts ==="
-          find "$OUT" -maxdepth 2 -name "data*.dbr" -o -name "*.dmg" | head
+          if [ "$DATA_SEED" = "full" ]; then
+            [ -n "${UNIXNU_UNIQUE_CHIP_ID:-}" ] || {
+              echo "data_seed=full needs unique_chip_id (the device's SoC serial, hex)"; exit 1; }
+            python3 ./unixnu prelink -D ../device --os "$OS_PROFILE" --init-data \
+              --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" -j 6
+            echo "=== bound Data UUID in generated .config ==="
+            grep OWNER_DATA_VOLUME_UUID "$OUT/.config"
+            echo "=== Data seed artifacts ==="
+            find "$OUT" -maxdepth 2 -name "data*.dbr" -o -name "*.dmg" | head
+          else
+            echo "verify mode: prelink with no Data seed and no chip seed."
+            echo "This proves the pipeline and measures the kernel; the images are NOT flashable."
+            python3 ./unixnu prelink -D ../device --os "$OS_PROFILE" -j 6
+          fi
 
       - name: Stage 2 - rebuild kernel with the bound Data UUID
+        if: inputs.data_seed == 'full'
         working-directory: core
         run: |
           set -euo pipefail
@@ -129,6 +152,7 @@ jobs:
           python3 ./unixnu build kernel -D ../device --os "$OS_PROFILE" -j 6
 
       - name: Stage 2 - final strict prelink
+        if: inputs.data_seed == 'full'
         working-directory: core
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
@@ -140,6 +164,14 @@ jobs:
           python3 ./unixnu prelink -D ../device --os "$OS_PROFILE" \
             --data-ramdisk "$SEED" --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" -j 6
 
+      - name: Report kernel size against the payload budget
+        if: always()
+        run: |
+          OUT=core/out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
+          echo "=== payload budget: 86 MiB (vendor_boot partition is 96 MiB) ==="
+          find "$OUT" -type f \( -name "kernel.macho" -o -name "kernelcache*" -o -name "payload.img" \) \
+            -exec ls -l {} + 2>/dev/null | awk '{printf "%9.2f MiB  %s\n", $5/1048576, $9}' | sort -rn
+
       - name: Collect and stage artifacts
         if: always()
         run: |
@@ -150,19 +182,25 @@ jobs:
           import pathlib, shutil, sys
           src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
           suffixes = {'.macho', '.img', '.dbr', '.adt', '.json', '.sha256', '.plist'}
+          # The kernel is the whole point of this run: never skip it for size.
+          always = ('kernel.macho', 'kernelcache', 'payload.img')
           names = ('kernelcache', 'kernel.macho', 'payload', 'data')
           if src.is_dir():
               for path in src.rglob('*'):
                   if not path.is_file() or 'tree/build' in str(path):
                       continue
-                  if path.suffix not in suffixes and not path.name.startswith(names):
+                  keep = path.name in always or path.name.startswith(names)
+                  if not keep and path.suffix not in suffixes:
                       continue
-                  if path.stat().st_size > 400 * 2**20:
+                  # Everything except the kernel and the prelinked cache stays
+                  # under 400 MiB so the artifact bundle remains sane.
+                  if not keep and path.stat().st_size > 400 * 2**20:
                       continue
                   target = dst / path.name
                   if target.exists():
                       target = dst / f'{path.parent.name}-{path.name}'
                   shutil.copy2(path, target)
+                  print(f'{path.stat().st_size/2**20:9.2f} MiB  {path.name}')
           PY
           cp device/configs/tb710fu_ipados27_defconfig artifacts/ 2>/dev/null || true
           ls -lh artifacts
