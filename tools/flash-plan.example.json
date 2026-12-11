@@ -1,14 +1,36 @@
 {
   "_comment": [
     "flash-plan.json 模板（A 槽）。edl-flash-ipados.py --plan 读这个文件。",
-    "slot=a：写 vendor_boot_a + vbmeta_a。这是设备实际启动槽，写完即生效。",
+    "",
+    "为什么是三个分区而不是两个：本机 abl_a 的 sha256(去尾部零) = 8787d92e...，",
+    "命中的是『ZUXOS 1.5.04.495 联想官方原厂』。它虽然同时内置了 testkey_rsa4096，",
+    "但实测判定为『只认联想自己的密钥，测试密钥只是第二份副本』。",
+    "所以用 testkey 重签的 vbmeta 只有在 ABL 换成只信任 testkey 的那份之后才会被接受。",
+    "那份 abl 已就位：work/abl/abl.img，sha256 6cfa16e6...（= CN ZUI 17.0.04.279 abl），",
+    "同一工具判定为『✅ 信任 AOSP 测试密钥』。",
+    "",
+    "顺序很重要：先写 abl，再写 vbmeta，最后写 vendor_boot。",
+    "三者必须在同一次 9008 会话内全部写完再复位，中间断电会留下 abl 与 vbmeta 不配套的状态。",
+    "",
     "镜像路径相对本文件所在目录；打包阶段应把真实产物路径填进来。",
     "先跑 --dry-run 做 GPT/重叠/容量校验；--verify-only 可只读比对现有内容。",
-    "回滚：把 .local/stock/vendor_boot_a.bin 与 vbmeta_a.bin 按同名分区写回。"
+    "",
+    "回滚三件套（都在 9008 备份 device-20261205-123859/ 与 .local/stock/ 里）：",
+    "  abl_a.bin         sha256 8787d92e...  原厂 ABL",
+    "  vbmeta_a.bin      sha256 bedfd4f2...  联想密钥签名",
+    "  vendor_boot_a.bin sha256 54ccf3ca...  原厂启动镜像",
+    "注意：必须三个一起写回。只回滚 vendor_boot_a/vbmeta_a 而留着 279 的 abl，Android 同样起不来，",
+    "因为 279 的 abl 不认联想密钥签名。"
   ],
   "slot": "a",
   "images": [
-    { "partition": "vendor_boot_a", "image": "../out/tb710fu-ipados27/vendor_boot.signed.img" },
-    { "partition": "vbmeta_a", "image": "../out/tb710fu-ipados27/vbmeta.img" }
+    { "partition": "abl_a", "image": "../../UniXNU-tb710fu-iPadOS/work/abl/abl.img" },
+    { "partition": "vbmeta_a", "image": "../out/tb710fu-ipados27/vbmeta.img" },
+    { "partition": "vendor_boot_a", "image": "../out/tb710fu-ipados27/vendor_boot.signed.img" }
+  ],
+  "_rollback_order": [
+    "abl_a <- .local/stock/abl_a.bin",
+    "vbmeta_a <- .local/stock/vbmeta_a.bin",
+    "vendor_boot_a <- .local/stock/vendor_boot_a.bin"
   ]
 }

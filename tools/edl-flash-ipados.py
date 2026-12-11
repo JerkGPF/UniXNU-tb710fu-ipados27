@@ -186,12 +186,28 @@ def main() -> int:
         resolved.append((item, p))
         print(f"  校验 {item['partition']}: LUN {p['lun']} 扇区 {p['start']} 容量 {p['bytes'] / 2**20:.1f} MiB")
 
+    # abl carries the bootloader itself. Writing it while the rest of the plan
+    # fails leaves an ABL that trusts only AOSP testkey paired with a stock
+    # Lenovo-signed vbmeta, i.e. a device that boots neither. Say so, and make
+    # the operator type something they cannot type by reflex.
+    touches_abl = any(item["partition"].startswith("abl") for item in plan)
+
     if args.dry_run:
+        if touches_abl:
+            print("注意：本计划包含 abl 分区（bootloader 本体）。真写时确认词是 WRITE-ABL。")
         print("dry-run：全部校验通过，未写入。")
         return 0
 
+    if touches_abl:
+        print("\n" + "!" * 68)
+        print("!! 这个计划会改写 ABL（bootloader 本体）。")
+        print("!! 新 ABL 只信任 AOSP testkey；若其余分区没写完就断开，")
+        print("!! 平板将无法启动 Android 也无法启动 iPadOS，只能重进 9008 重刷。")
+        print("!! 回滚必须三件套一起写回：abl_a + vbmeta_a + vendor_boot_a。")
+        print("!" * 68)
+
     if not args.yes:
-        word = "WRITE"
+        word = "WRITE-ABL" if touches_abl else "WRITE"
         print(f"\n即将写入上面 {len(plan)} 个分区。确认请输入 {word}：", end=" ", flush=True)
         if input().strip() != word:
             print("已取消，未写入。")
