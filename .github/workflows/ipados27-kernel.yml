@@ -142,10 +142,24 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           OUT=core/out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
-          if [ -d "$OUT" ]; then
-            find "$OUT" -maxdepth 3 -type f \( -name "kernel.macho" -o -name "*.json" -o -name "data*.dbr" -o -name "*.adt" \) \
-              -exec cp {} artifacts/ \; 2>/dev/null || true
-          fi
+          python3 - "$OUT" artifacts <<'PY'
+          import pathlib, shutil, sys
+          src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          suffixes = {'.macho', '.img', '.dbr', '.adt', '.json', '.sha256', '.plist'}
+          names = ('kernelcache', 'kernel.macho', 'payload', 'data')
+          if src.is_dir():
+              for path in src.rglob('*'):
+                  if not path.is_file() or 'tree/build' in str(path):
+                      continue
+                  if path.suffix not in suffixes and not path.name.startswith(names):
+                      continue
+                  if path.stat().st_size > 400 * 2**20:
+                      continue
+                  target = dst / path.name
+                  if target.exists():
+                      target = dst / f'{path.parent.name}-{path.name}'
+                  shutil.copy2(path, target)
+          PY
           cp device/configs/tb710fu_ipados27_defconfig artifacts/ 2>/dev/null || true
           ls -lh artifacts
 
