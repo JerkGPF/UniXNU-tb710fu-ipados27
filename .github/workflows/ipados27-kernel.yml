@@ -181,6 +181,18 @@ jobs:
             echo "--- total: $(nm -u "$k" 2>/dev/null | wc -l | tr -d ' ')"
           done
 
+      - name: Inspect kernel chained-fixup imports
+        if: always()
+        run: |
+          # nm -u shows U (undefined) symbols only; the prelinker rejects a nonzero
+          # chained-fixup import count, which can also come from entries nm does not
+          # list. This prints the actual table, so a prelink failure names names.
+          OUT=core/out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
+          for k in $(find "$OUT/tree/build" -name "mach.*.noctf" -type f 2>/dev/null | head -2); do
+            python3 device/tools/inspect-kernel-imports.py "$k" || true
+            echo
+          done
+
       - name: Collect and stage artifacts
         if: always()
         run: |
