@@ -223,6 +223,22 @@ ideal-screen-colorspace = "sRGB"
 # TB710FU panel has no camera notch; clear the inherited cutout flag.
 partially-occluded-display = 0
 
+# iPadOS 27 userspace runtime. Minimal form: core's build-boot-runtime.py with the
+# 24A446 trust components and AppSync. sheng-specific audio/wifi/bt/firmware tools
+# are NOT listed here — they depend on sheng userspace builders that this device
+# does not carry yet; they are added later, one at a time.
+# data_gib: TB710FU is 128 GB (~95.5 GiB /data). 64 GiB is the conservative window
+# that also fits 8+128 SKUs; the real geometry is re-read via 9008 before writing.
+[payload.runtime]
+tool = "scripts/build-boot-runtime.py"
+target = "ios27"
+build = "24A446"
+data_gib = 64
+skip_setup = true
+trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache"]
+wallpapers = ["ipados27", "ipados27-floating"]
+appsync = true
+
 [payload.adt]
 # iPadOS 27 profile identity: iPad17,3 / J820AP / chip_id 33090 (0x8142), board_id 12.
 # macOS used chip_id=0x6050 (Mac17,11). Keep the CURRENT verified-main window verbatim:
