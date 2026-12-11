@@ -34,8 +34,9 @@ extern "C" bool ml_static_mfree_prepare(vm_offset_t, vm_size_t)
 // The provider is the GPU addon archive; this build has none (ADRENO off), so the
 // import stays unbound and the prelinker stops at "Chained fixup imports are not
 // supported" before matching anything. Returning 0 is the caller's "no addon"
-// branch. Weak, so a real provider still wins if one is ever linked in.
-extern "C" __attribute__((weak)) int
+// branch. Strong, not weak: a weak definition lands in the chained-fixup
+// import table, which the prelinker rejects.
+extern "C" int
 native_ram_block_gpu_addon(const uint8_t **data, uint64_t *bytes)
 {
 	(void)data;

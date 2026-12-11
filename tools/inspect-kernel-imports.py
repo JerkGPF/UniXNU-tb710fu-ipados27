@@ -50,9 +50,19 @@ def imports_of(data):
             (version, starts_off, imports_off, symbols_off,
              count, ifmt, sfmt) = struct.unpack_from('<7I', data, dataoff)
 
+            # symbols format 0 = zlib-compressed pool, 1 = uncompressed.
+            # Without this the names print as mojibake (learned the hard way).
+            pool = data[dataoff + symbols_off:]
+            if sfmt == 0:
+                import zlib
+                try:
+                    pool = zlib.decompress(pool)
+                except zlib.error:
+                    pool = data[dataoff + symbols_off:]   # fall back to raw
+
             def cstr(base):
-                end = data.index(b'\0', base)
-                return data[base:end].decode('utf-8', 'replace')
+                end = pool.index(b'\0', base)
+                return pool[base:end].decode('utf-8', 'replace')
 
             out = []
             step = {FMT_PLAIN: 4, FMT_ADDEND: 8, FMT_ADDEND64: 16}.get(ifmt, 4)
@@ -70,7 +80,7 @@ def imports_of(data):
                     name_off = word & 0xFFFFFF
                     lib = (word >> 24) & 0xFF
                     weak = bool(word & 0x80000000)
-                out.append({'index': i, 'name': cstr(dataoff + symbols_off + name_off),
+                out.append({'index': i, 'name': cstr(name_off),
                             'lib_ordinal': lib, 'weak': weak, 'format': ifmt})
             return out, (version, count, ifmt, sfmt, datasize)
         off += cmdsize
