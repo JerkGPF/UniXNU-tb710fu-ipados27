@@ -14,7 +14,7 @@ index be2252c..721f06d 100644
  	 * and see your PC here, look down a few frames to see your
  	 * early-boot panic there.
  	 */
-+#if defined(XNU_TB710FU_MACOS27_SERVICES) && XNU_TB710FU_MACOS27_SERVICES
++#if defined(XNU_TB710FU_BOARD_POLICY) && XNU_TB710FU_BOARD_POLICY
 +	if (!panic_info) {
 +		printf("TB710FU boot-policy: no embedded panic header; panic info save skipped\n");
 +		return;

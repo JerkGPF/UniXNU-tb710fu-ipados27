@@ -72,7 +72,7 @@ index b5633e4..3e1f4a2 100644
  
  static TUNABLE(bool, panic_on_crash_disabled, "panic_on_crash_disabled", false);
  
-+#if defined(XNU_TB710FU_MACOS27_SERVICES) && XNU_TB710FU_MACOS27_SERVICES
++#if defined(XNU_TB710FU_BOARD_POLICY) && XNU_TB710FU_BOARD_POLICY
 +/*
 + * TB710FU has no AppleARMWatchdogTimer backend behind IOWatchDogTimer.
 + * com.apple.watchdogd probes that service on start; when the lookup fails on a
@@ -113,7 +113,7 @@ index b5633e4..3e1f4a2 100644
 +	printf("TB710FU boot-policy: watchdogd critical exit suppressed (rv=0x%x)\n", rv);
 +	return true;
 +}
-+#endif /* XNU_TB710FU_MACOS27_SERVICES */
++#endif /* XNU_TB710FU_BOARD_POLICY */
 +
  static bool
  proc_should_trigger_panic(proc_t p, int rv)
@@ -122,7 +122,7 @@ index b5633e4..3e1f4a2 100644
  		return true;
  	}
  
-+#if defined(XNU_TB710FU_MACOS27_SERVICES) && XNU_TB710FU_MACOS27_SERVICES
++#if defined(XNU_TB710FU_BOARD_POLICY) && XNU_TB710FU_BOARD_POLICY
 +	if (tb710fu_watchdogd_exit_is_suppressed(p, rv)) {
 +		return false;
 +	}
