@@ -203,7 +203,7 @@ def main() -> int:
         print("!! 这个计划会改写 ABL（bootloader 本体）。")
         print("!! 新 ABL 只信任 AOSP testkey；若其余分区没写完就断开，")
         print("!! 平板将无法启动 Android 也无法启动 iPadOS，只能重进 9008 重刷。")
-        print("!! 回滚必须三件套一起写回：abl_a + vbmeta_a + vendor_boot_a。")
+        print("!! 回滚必须四件套一起写回：abl_a + boot_a + vendor_boot_a + vbmeta_a。")
         print("!" * 68)
 
     if not args.yes:

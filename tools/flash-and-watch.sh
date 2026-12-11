@@ -27,8 +27,9 @@
 #   overwrite before the first byte (logs/edl-current-<time>/). The factory
 #   images are also in .local/stock/:
 #       abl_a.bin  vbmeta_a.bin  vendor_boot_a.bin
-#   Writing all three back restores Android. Writing only the last two leaves a
-#   testkey-only ABL paired with a Lenovo-signed vbmeta, which boots neither.
+#   Writing all four back restores Android. Writing only the last two leaves a
+#   testkey-only ABL paired with a Lenovo-signed vbmeta, and leaves Android
+#   in boot - neither side boots.
 
 set -u
 
@@ -153,8 +154,8 @@ fi
 
 # ---------------------------------------------------------------- 4. flash
 say "4/5 写入（这是唯一会改设备的步骤）"
-warn "A 槽三件套：abl_a -> vbmeta_a -> vendor_boot_a，必须一次写完再复位。"
-warn "回滚：.local/stock/ 里的三个原厂镜像一起写回，缺一个都起不来。"
+warn "A 槽四件套：abl_a -> boot_a -> vendor_boot_a -> vbmeta_a，必须一次写完再复位。"
+warn "回滚：.local/stock/ 里的四个原厂镜像一起写回，缺一个都起不来。"
 printf '\n   确认请输入 WRITE-ABL：' 
 read -r answer
 [ "$answer" = "WRITE-ABL" ] || { echo "   已取消，未写入。"; exit 2; }
