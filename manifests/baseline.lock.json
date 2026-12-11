@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "board": "tb710fu",
+  "soc": "SM8650Q-AB",
+  "os_profile": "macos-27.3-26C5035r",
+  "upstream_unixnu_commit": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "upstream_xnu_commit": "ac9718fb1af618d5ce8678d0dc6e8a58f252216f",
+  "invariants": {
+    "adt_vendor_must_differ_from_avb_base": true,
+    "required_adt_intc_path": "/arm-io/intc",
+    "required_adt_intc_compatible": "arm,gic-v3",
+    "required_adt_intc_properties": [
+      "compatible",
+      "reg",
+      "redistributor-stride",
+      "#interrupt-cells",
+      "interrupt-controller"
+    ],
+    "required_arm_io_ranges_phys_prefix": "0x17000000",
+    "forbidden_memory_window_size": "0x80000000"
+  },
+  "artifacts": {
+    "adt_vendor_boot": {
+      "relative_path": "out/live-checkpoints-44883138301-cdc-async-signed/vendor_boot.img.orig-9cf7c32",
+      "size": 100663296,
+      "sha256": "9cf7c3213af4b641f37708093219d1440a71f94a732b0518afceb9c24f19e7ef",
+      "role": "required",
+      "description": "Authoritative --adt-vendor source containing /arm-io/intc (GICv3); prevents pl113-pl122 fallback to a07f2549"
+    },
+    "avb_base_vendor_boot": {
+      "relative_path": "out/live-checkpoints-44883138301-cdc-async-signed/vendor_boot.img",
+      "size": 100663296,
+      "sha256": "a07f25494968562b8d34a26bf3591b267956959a17850dff68d38e9f440790f2",
+      "role": "required",
+      "description": "AVB signing reference vendor_boot (explicitly decoupled from adt_vendor_boot)"
+    },
+    "avb_base_vbmeta": {
+      "relative_path": "out/live-checkpoints-44883138301-cdc-async-signed/vbmeta.img",
+      "size": 8000,
+      "sha256": "3fd43a5a7adc0275eb8d241b94f1c2520b6b630ae912c3eff4a3869d76228e04",
+      "role": "required",
+      "description": "AVB signing reference vbmeta"
+    },
+    "avb_base_boot": {
+      "relative_path": "out/live-checkpoints-44883138301-cdc-async-signed/boot.img",
+      "size": 100663296,
+      "sha256": "a3236accbde1c3b12f09c8cee8c561bed12542f95fbff50526b3e4e7bd817a83",
+      "role": "required",
+      "description": "AVB signing reference boot"
+    },
+    "uefi_5g_fd": {
+      "relative_path": "out/uefi-5g-45995333298/SILICIUM_UEFI.fd",
+      "size": 3145728,
+      "sha256": "b82872fd5be77c77a8c8dfd3294d26f5446abdb0da2149e6b631ce8d81f699a0",
+      "role": "required",
+      "description": "5 GiB UEFI / DarwinBoot firmware volume"
+    },
+    "uefi_5g_boot": {
+      "relative_path": "out/uefi-5g-45995333298/boot.img",
+      "size": 100663296,
+      "sha256": "988dace74ecd78dbdc3795a03524d50eeaa7c8b487845601d84e548d123f7aa2",
+      "role": "required",
+      "description": "5 GiB UEFI boot.img"
+    },
+    "live_fdt": {
+      "relative_path": ".local/live-fdt/live-fdt.dtb",
+      "size": 980994,
+      "sha256": "bba7ae3636a43ac4c3506327212ed8378a9f043b092c45883d592124c4bc557e",
+      "role": "required",
+      "description": "TB710FU hardware FDT baseline"
+    },
+    "adt_blob": {
+      "relative_path": "out/pl16-46587489589-pl134-base-unsigned/kernel.macho.adt",
+      "size": 16872,
+      "sha256": "4ddf5bbba474e3f585eb3002cd50376e292751497fb4736776333e2f048ead3c",
+      "role": "required",
+      "description": "Verified Mac17,11 TB710FU ADT binary baseline containing /arm-io/intc (GICv3 at 0x17000000)"
+    },
+    "data_seed_dbr": {
+      "relative_path": "out/artifacts/tb710fu-data-seed-45265714238/tb710fu-data-seed-45265714238/data.dbr",
+      "size": 21807248,
+      "sha256": "bb03d1de3343a59c3d392964500e235f584eb7cee763272277ffa49bf82db708",
+      "role": "required",
+      "description": "data.dbr partition seed baseline"
+    },
+    "trustcache": {
+      "relative_path": "out/macos-27.3-26C5035r.trustcache",
+      "size": 451264,
+      "sha256": "002db2e6ee9000c891bad43247bfa9c55ad6d3b2ee62e6c0b9e1965e78926da6",
+      "role": "required",
+      "description": "macOS 27.3-26C5035r TrustCache baseline"
+    },
+    "boot_shims": {
+      "relative_path": ".local/boot-shims-45649974291/boot-shims.bin",
+      "size": 22348456,
+      "sha256": "c44c532b56e359562a3a71782945fdacf091072ab4c6726eab37632e82b845e4",
+      "role": "required",
+      "description": "boot-shims.bin baseline"
+    },
+    "reference_kernel": {
+      "relative_path": "out/pl-prelink-46180577254/kernel/kernel.macho",
+      "size": 143163392,
+      "sha256": "02c663e475e51903cb7721497a9bdd41cd3ee187fc751b45e40ed9e41078c701",
+      "role": "optional",
+      "description": "Historical reference prelinked kernel (read-only comparison only)"
+    }
+  }
+}

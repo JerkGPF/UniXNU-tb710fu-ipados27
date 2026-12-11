@@ -1,0 +1,62 @@
+Subject: [PATCH] tb710fu: map stock splash_region scanout as Write-Combine memory
+
+Origin-Commit: breezeczz/UniXNU-caihong@5052611 (patches/xnu/opd2404-scanout-memory.patch)
+Hardware-Ref: TB710FU live-fdt.dtb /reserved-memory/splash_region (reg = <0x0 0xd5100000 0x0 0x2b00000>)
+Reason: The UEFI GOP framebuffer at 0xd5100000..0xd7c00000 sits outside XNU's
+managed RAM aperture, so wimg_to_pte() and pmap_map_bd_with_options() map it as
+uncached Device-nGnRnE memory. Writing 25.6 MiB/frame (3200x2000x4) through a
+Device mapping stalls WindowServer in kernel mode (87 s sys / 90.7 s CPU on
+Stage 4B v3). Map this exact splash_region as Normal Non-Cacheable / Write-Combine
+(CACHE_ATTRINDX_WRITECOMB | SH_OUTER_MEMORY) consistently for both early console
+and GopDisplay mappings, gated by XNU_TB710FU_GPU_ABI=1.
+Verification: Clean git apply --check against post-core XNU tree + macos-kernel.yml prelink.
+
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+index 1111111..2222222 100644
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -1927,6 +1927,17 @@
+ 	return tmplate;
+ }
+ #endif /* XNU_MONITOR */
++
++#if defined(XNU_TB710FU_GPU_ABI) && XNU_TB710FU_GPU_ABI
++/* Stock TB710FU FDT /reserved-memory/splash_region, outside the managed RAM aperture. */
++static inline bool
++tb710fu_scanout_pa(pmap_paddr_t pa)
++{
++	return pa >= 0xd5100000 && pa < 0xd7c00000;
++}
++
++#define TB710FU_SCANOUT_MEM_ATTR (ARM_PTE_ATTRINDX(CACHE_ATTRINDX_WRITECOMB) | ARM_PTE_SH(SH_OUTER_MEMORY))
++#endif
+ 
+ vm_map_address_t
+ pmap_map_bd_with_options(
+@@ -2022,6 +2033,13 @@
+ #else /* !XNU_MONITOR */
+ 		pte = tmplate;
+ #endif
++
++#if defined(XNU_TB710FU_GPU_ABI) && XNU_TB710FU_GPU_ABI
++		/* Keep the early boot console and GopDisplay framebuffer cache attributes identical. */
++		if (tb710fu_scanout_pa(paddr)) {
++			pte = (pte & ~(ARM_PTE_ATTRINDXMASK | ARM_PTE_SHMASK)) | TB710FU_SCANOUT_MEM_ATTR;
++		}
++#endif
+ 
+ 		assert(!ARM_PTE_IS_COMPRESSED(*ptep, ptep));
+ 		write_pte_strong(ptep, pte);
+@@ -6028,6 +6046,12 @@
+ wimg_to_pte(unsigned int wimg, pmap_paddr_t pa)
+ {
+ 	pt_entry_t pte;
++
++#if defined(XNU_TB710FU_GPU_ABI) && XNU_TB710FU_GPU_ABI
++	if (tb710fu_scanout_pa(pa)) {
++		return TB710FU_SCANOUT_MEM_ATTR | ARM_PTE_NX | ARM_PTE_PNX;
++	}
++#endif
+ 
+ 	switch (wimg & (VM_WIMG_MASK)) {
+ 	case VM_WIMG_IO:

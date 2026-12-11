@@ -1,0 +1,89 @@
+Subject: [PATCH] Event-driven root media publication via waitForMatchingService
+
+Origin-Commit: bb22cff (rewritten clean without ufsCheckpoint probes)
+Upstream-Ref: UniXNU/ShengUfs@99d8bcd3e43dd24fc3c8437c67b5d4cc71ab94d0
+
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index 09153b4..3cf3395 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -3,6 +3,7 @@
+ // native-ufs-probe=1 is present. This is a register probe, not a storage driver.
+ #include <IOKit/IOService.h>
+ #include <IOKit/IOPlatformExpert.h>
++#include <IOKit/IOKitKeys.h>
+ #include <IOKit/storage/IOBlockStorageDevice.h>
+ #include <libkern/crypto/sha2.h>
+ #include <vm/vm_kern.h>
+@@ -2041,29 +2042,38 @@ static char gPendingUuid[4][37];
+ static UfsRootPlan gPublicationPlan;
+ static NativeUfs *gPendingProvider;
+ 
+-static bool mediaWithUuidExists (const char *uuid, NativeUfsBlock *window)
++static bool waitForRootMedia (const char *uuid, NativeUfsBlock *window)
+ {
+   OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+   OSDictionary *properties = OSDictionary::withCapacity (1);
+   OSString *wanted = OSString::withCString (uuid);
+-  bool found = false;
+-  if (matching && properties && wanted && properties->setObject ("UUID", wanted) &&
+-      matching->setObject ("IOPropertyMatch", properties)) {
+-    OSIterator *iterator = IOService::getMatchingServices (matching);
+-    if (iterator) {
+-      for (unsigned matches = 0; matches < 64 && !found; ++matches) {
+-        IORegistryEntry *media = OSDynamicCast (IORegistryEntry, iterator->getNextObject ());
+-        if (!media) break;
+-        IORegistryIterator *parents = IORegistryIterator::iterateOver (
+-          media, gIOServicePlane, kIORegistryIterateRecursively | kIORegistryIterateParents);
+-        if (parents) {
+-          found = ufsMediaHasAncestor (*parents, window);
+-          parents->release ();
+-        }
+-      }
+-      iterator->release ();
+-    }
++  OSDictionary *ancestor = OSDictionary::withCapacity (1);
++  OSNumber *windowID = OSNumber::withNumber (window->getRegistryEntryID (), 64);
++  IOService *media = nullptr;
++  if (matching && properties && wanted && ancestor && windowID &&
++      properties->setObject ("UUID", wanted) &&
++      ancestor->setObject (kIORegistryEntryIDKey, windowID) &&
++      matching->setObject (kIOPropertyMatchKey, properties) &&
++      matching->setObject (kIOParentMatchKey, ancestor)) {
++    // Matching can complete immediately or wake this thread on publication.
++    // The same-UUID volume on an unrelated device is not a match.
++    media = IOService::waitForMatchingService (matching, 30ULL * NSEC_PER_SEC);
+   }
++  bool found = false;
++  if (media && !media->isInactive ()) {
++    // macOS parent matching can also follow registry aliases. Verify the actual
++    // provider ancestry and the current UUID before advancing publication.
++    OSObject *actual = media->copyProperty ("UUID");
++    IORegistryIterator *parents = IORegistryIterator::iterateOver (
++      media, gIOServicePlane, kIORegistryIterateRecursively | kIORegistryIterateParents);
++    found = actual && wanted->isEqualTo (actual) && parents &&
++      ufsMediaHasAncestor (*parents, window) && !media->isInactive ();
++    OSSafeReleaseNULL (parents);
++    OSSafeReleaseNULL (actual);
++  }
++  OSSafeReleaseNULL (media);
++  OSSafeReleaseNULL (windowID);
++  OSSafeReleaseNULL (ancestor);
+   OSSafeReleaseNULL (wanted);
+   OSSafeReleaseNULL (properties);
+   OSSafeReleaseNULL (matching);
+@@ -2122,13 +2132,7 @@ static void publishThread (void *, wait_result_t)
+       gRootDiagnostic.stage = "media publication";
+       gRootDiagnostic.publicationPhase = static_cast<unsigned> (UfsRootPhase::Media);
+       gRootDiagnostic.publicationWindow = index;
+-      bool ready = false;
+-      // Diagnostic mode affects reporting only, never the dependency gate.
+-      for (unsigned tick = 0; tick <= 300; ++tick) {
+-        ready = mediaWithUuidExists (uuid, device);
+-        if (ready || tick == 300) break;
+-        IOSleep (100);
+-      }
++      bool ready = waitForRootMedia (uuid, device);
+       IOLog ("NativeUfs: %s volume %s %s\n", device->windowLabel (), uuid, ready ? "ready" : "not ready");
+       if (!ready) captureMissingMedia (uuid);
+       return ready;

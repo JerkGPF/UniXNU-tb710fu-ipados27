@@ -1,0 +1,37 @@
+Subject: [PATCH] tb710fu: hook macOS 27 OS services and BootWatchdogPolicy
+
+Origin-Commit: 99f7546 (rewritten clean)
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+Reason: Start macOS 27 platform services right after source-storage and apply
+BootWatchdogPolicy right after boot shims, with zero checkpoint macro dependencies.
+
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 67d2f4d..0ac5c71 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -802,6 +802,10 @@ bsd_init(void)
+ 	extern void native_source_storage_start(void);
+ 	native_source_storage_start();
+ #endif
++#if defined(XNU_TB710FU_MACOS27_SERVICES) && XNU_TB710FU_MACOS27_SERVICES
++	extern void native_tb710fu_services_start(void);
++	native_tb710fu_services_start();
++#endif
+ #if DEVELOPMENT || DEBUG
+ 	native_apfs_load_probe();
+ 	native_mobile_graphics_load_probe();
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index b2471ae..846ef93 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -9732,6 +9732,10 @@ native_owner_macos_data_prepare(proc_t p, user_addr_t scratch)
+ 	if (!error) native_owner_macos_addon_sbin(p, scratch);
+ 	if (!error) native_owner_macos_boot_shims(p, scratch);
+ 	if (!error) native_gpu_addon_release();
++#if defined(XNU_TB710FU_MACOS27_SERVICES) && XNU_TB710FU_MACOS27_SERVICES
++	extern int native_boot_watchdog_policy_apply(proc_t, user_addr_t);
++	if (!error) (void)native_boot_watchdog_policy_apply(p, scratch);
++#endif
+ done:
+ 	if (data_root) vnode_put(data_root);
+ 	native_owner_data_status = error;

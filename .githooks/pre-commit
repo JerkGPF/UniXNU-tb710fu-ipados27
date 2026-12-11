@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# TB710FU clean-room dev pre-commit guardrail.
+# Enable with: git config core.hooksPath .githooks
+set -euo pipefail
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACM)"
+if [ -z "$staged_files" ]; then
+  exit 0
+fi
+
+fail=0
+
+# 1. Block any scratch/ or inputs/ files from being committed
+while IFS= read -r f; do
+  case "$f" in
+    scratch/*|inputs/*|*-checkpoints/*)
+      echo "PRE-COMMIT BLOCK: forbidden directory file staged: $f" >&2
+      fail=1
+      ;;
+  esac
+done <<< "$staged_files"
+
+# 2. Block probe / legacy GPU filenames or added lines in patches/xnu/core/
+while IFS= read -r f; do
+  case "$f" in
+    patches/xnu/core/*)
+      if echo "$f" | grep -Eqi '(checkpoint|probe|debug_trace|ramoops|live_log|metal2vulkan|turnip|AdrenoMetal)'; then
+        echo "PRE-COMMIT BLOCK: forbidden probe/legacy-GPU filename in patches/xnu/core/: $f" >&2
+        fail=1
+      fi
+      if git diff --cached -U0 -- "$f" | grep -E '^\+[^+]' | grep -Eqi '(checkpoint|debug_trace|ramoops|tb710fu_live_log|metal2vulkan|turnip|AdrenoMetal)'; then
+        echo "PRE-COMMIT BLOCK: forbidden probe/legacy-GPU token in added lines of $f" >&2
+        fail=1
+      fi
+      ;;
+  esac
+done <<< "$staged_files"
+
+# 3. Enforce STATUS.md <= 100 lines (target <= 80 lines)
+if echo "$staged_files" | grep -qx 'STATUS.md'; then
+  lines="$(git show :STATUS.md | wc -l | tr -d ' ')"
+  if [ "$lines" -gt 100 ]; then
+    echo "PRE-COMMIT BLOCK: STATUS.md has $lines lines (hard limit: 100)" >&2
+    fail=1
+  fi
+fi
+
+# 4. Block hardcoded personal/local absolute paths in tools/verify/
+while IFS= read -r f; do
+  case "$f" in
+    tools/verify/*)
+      if git show ":$f" | grep -Eqi '(/mnt/[a-z]/|[A-Z]:\\\\unixnu|[A-Z]:/unixnu|C:\\\\Users\\\\)'; then
+        echo "PRE-COMMIT BLOCK: hardcoded local absolute path in $f" >&2
+        fail=1
+      fi
+      ;;
+  esac
+done <<< "$staged_files"
+
+exit "$fail"

@@ -1,0 +1,26 @@
+Subject: [PATCH] tb710fu: flush cpu_ttep to PoC before secondary PSCI CPU_ON
+
+Origin-Commit: breezeczz/UniXNU-caihong@5052611 (patches/xnu/opd2404-secondary-ttbr-clean.patch)
+Reason: SM8650 secondary CPUs wake from PSCI CPU_ON with MMU and D-cache off
+and load cpu_ttep directly from DRAM in the reset vector. If cpu_ttep is still
+dirty in CPU 0's cache, secondary bring-up reads stale/zero TTBR1 and resets
+the SoC. Flush cpu_ttep alongside CpuDataEntries and cpu_data_ptr.
+Verification: git apply --check on post-core XNU tree + CI kernel prelink.
+
+diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
+index 1111111..2222222 100644
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -933,6 +933,12 @@ cpu_start(int cpu)
+ 
+ 		flush_dcache((vm_offset_t)&CpuDataEntries[cpu], sizeof(cpu_data_entry_t), FALSE);
+ 		flush_dcache((vm_offset_t)cpu_data_ptr, sizeof(cpu_data_t), FALSE);
++#if defined(XNU_TB710FU_GPU_ABI) && XNU_TB710FU_GPU_ABI && !CONFIG_SPTM
++		/* SM8650 secondary CPUs load cpu_ttep with MMU and data cache off. */
++		extern pmap_paddr_t cpu_ttep;
++		flush_dcache((vm_offset_t)&cpu_ttep, sizeof(cpu_ttep), FALSE);
++#endif
++
+ #if CONFIG_SPTM
+ 		/**
+ 		 * On SPTM devices, CTRR is configured entirely by the SPTM. Due to this, this logic

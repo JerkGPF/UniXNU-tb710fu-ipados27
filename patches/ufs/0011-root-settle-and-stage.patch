@@ -1,0 +1,21 @@
+Subject: [PATCH] Let UFS root path settle before IOService::start
+
+Origin-Commit: b922068 (rewritten clean without ufsCheckpoint or noisy stage traces)
+Upstream-Ref: UniXNU/ShengUfs@99d8bcd3e43dd24fc3c8437c67b5d4cc71ab94d0
+
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index 3cf3395..796275d 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -2405,6 +2405,11 @@ bool NativeUfs::startRoot (IOService *provider)
+     IOFree (layout, sizeof (RootLayout));
+     return false;
+   }
++  unsigned rootDelayMs = 1000;
++  PE_parse_boot_argn ("native-ufs-root-delay", &rootDelayMs, sizeof (rootDelayMs));
++  if (rootDelayMs) {
++    IOSleep (rootDelayMs);
++  }
+   if (!IOService::start (provider)) {
+     rootDiagnosticFailure ("root IOService start failed");
+     IOFree (layout, sizeof (RootLayout));

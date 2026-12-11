@@ -1,0 +1,175 @@
+Subject: [PATCH] Page-granular stage-1 tables for TB710FU's display bank
+
+Origin-Commit: ported from breezeczz/UniXNU-caihong (same SoC, SM8650 / OPD2404),
+  where the equivalent splice is PadDpuTables.inc. Reimplemented as a patch here
+  rather than a build-time splice so the driver source stays reproducible from
+  patches/ufs alone.
+Upstream-Ref: UniXNU/ShengUfs@99d8bcd3e43dd24fc3c8437c67b5d4cc71ab94d0
+
+The driver's dpuEnable() identity-mapped 0x80000000..0xffffffff with two 1 GiB
+block descriptors. The display's framebuffer at 0xd5100000 is inside that range,
+so its fetch did not fault for being unmapped - and the fault watch added in
+0002 consequently reported success while the display still produced nothing.
+A 1 GiB block carries no page granularity and none of the attributes the DPU's
+path expects, which is the difference this patch removes.
+
+Group 2 (0x80000000..0xbfffffff) keeps its identity block unchanged because the
+boot loader's scanout at 0xb8000000 must go on working. Only group 3, which holds
+nothing on this board except the firmware's splash reservation, becomes a table.
+
+The reservation is taken from this board's ADT, not from the other board's
+geometry: /reserved-memory/splash_region is <0xd5100000 0x2b00000>, which matches
+the GOP framebuffer the boot log reports (3200x2000x4 = 25,600,000 bytes fits in
+0x2b00000). caihong's panel is 3000x2120 with pitch 9024; its constants are not
+copied, only the table layout and the L3 descriptor value, because both describe
+the same SMMU with the same reservation shape.
+
+This board's option is tb710fu-dpu-scanout. 0002 refuses sheng-wifi, sheng-dpu
+and sheng-dpu-scanout by name during TB710FU takeover and that refusal stays:
+those arguments carry the other board's expectations. The new name reaches the
+same survey and the same table, so either board keeps its own documented switch.
+
+Not verified on hardware yet.
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index 44c9a0f..c1906a1 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -324,25 +324,79 @@ static bool dpuTlbFlush (uintptr_t cb)
+ static void dpuEnable (uintptr_t smmu, uintptr_t cb, uint32_t bank, uint32_t oldSctlr)
+ {
+   (void) smmu;
+-  const size_t bytes = (2 + kDpuSlots * kDpuSlotTables) * 4096;
++  // Stage-1 tables for the display's context bank, laid out as
++  // breezeczz/UniXNU-caihong lays them out for the same SoC: the firmware splash reservation is
++  // described with 4 KiB L3 pages instead of the coarse 1 GiB block this driver used before, and
++  // the compositor's four 32 MiB slots stay a window the driver fills through native_ufs_dpu_map.
++  //
++  // Why the block descriptors were not good enough. The previous body identity-mapped
++  // 0x80000000..0xffffffff with two 1 GiB blocks carrying (1<<10)|(1<<6). The display's own
++  // framebuffer at 0xd5100000 is inside that range, so the fetch did not fault for being
++  // unmapped, but the mapping was a 1 GiB block: no page granularity, and the descriptor carried
++  // neither the memory attributes nor the bit pattern the DPU's path expects. That is consistent
++  // with what was measured: translation took, the fault watch saw no fault, and the display still
++  // produced nothing.
++  //
++  // What is preserved. Group 2 (0x80000000..0xbfffffff) keeps its 1 GiB identity block, because
++  // the boot loader's scanout at 0xb8000000 must go on working; only group 3, which holds nothing
++  // but the splash reservation on this board, becomes a table.
++  //
++  // Board facts, measured rather than assumed: the GOP framebuffer is 0xd5100000 with
++  // 3200x2000x4 bytes (COM5 log), and the firmware reserves exactly [0xd5100000, 0xd7c00000),
++  // 0x2b00000 bytes (ADT /reserved-memory/splash_region). caihong's panel is a different size, so
++  // its geometry is not copied - only the layout and the L3 descriptor value are shared, because
++  // both describe the same SMMU with the same reservation shape.
++  constexpr uint32_t splash = 0xd5100000U, splashEnd = splash + 0x2b00000U;
++  constexpr uint32_t large = 1U << 21, splashAligned = splash & ~(large - 1);
++  constexpr unsigned splashBlocks = (splashEnd - splashAligned + large - 1) / large;
++  // Page 0 holds L1 and doubles as L2 for group 0 (the self-reference at [0]), pages 2.. hold the
++  // window's L3 tables, then the splash L2 table, then one L3 table per splash block. Page 1 stays
++  // unused, as before.
++  constexpr unsigned splashL2 = 2 + kDpuSlots * kDpuSlotTables;
++  const size_t bytes = (splashL2 + 1 + splashBlocks) * 4096;
+   IOBufferMemoryDescriptor *tables = IOBufferMemoryDescriptor::inTaskWithOptions (
+     kernel_task, static_cast<IOOptionBits> (kIODirectionInOut) | static_cast<IOOptionBits> (kIOMemoryPhysicallyContiguous) |
+     static_cast<IOOptionBits> (kIOMemoryMapperNone), bytes, 4096);
+   gDpuLock = IOLockAlloc ();
+   if (!tables || !gDpuLock) {native_ufs_dpu_state = 0xdead0002U; return;}
+-  uint64_t *l1 = static_cast<uint64_t *> (tables->getBytesNoCopy ()), *l2 = l1 + 512;
++  uint64_t *l1 = static_cast<uint64_t *> (tables->getBytesNoCopy ());
+   const uint64_t pa = tables->getPhysicalSegment (0, nullptr, kIOMemoryMapperNone);
++  // Every table page has to be resolvable on its own: this descriptor asks for physically
++  // contiguous memory, but the splash tables make the allocation large enough that silently
++  // trusting getPhysicalSegment(0) for all of them would be a guess about the allocator.
++  auto page = [&] (unsigned index) -> uint64_t {
++    IOByteCount length = 0;
++    const uint64_t phys = tables->getPhysicalSegment (index * 4096, &length, kIOMemoryMapperNone);
++    return length >= 4096 && !(phys & 4095) && phys < (1ULL << 36) ? phys : 0;
++  };
++  bool pagesOk = true;
++  for (unsigned i = 0; pagesOk && i < bytes / 4096; ++i) pagesOk = page (i) != 0;
++  if (!pagesOk) {tables->release (); IOLockFree (gDpuLock); gDpuLock = nullptr; native_ufs_dpu_state = 0xdead0013U; return;}
+   bzero (l1, bytes);
+   // Normal non-cacheable (attribute 0 = 0x44), not shareable, access flag, readable and writable at both privilege levels.
+   const uint64_t attrs = (1ULL << 10) | (1ULL << 6);
++  // The descriptor value the same SoC's working display driver uses for a 4 KiB page in this
++  // reservation: AF, AP, the (3<<53) bits its SMMU setup expects, and the AttrIndx.
++  const uint64_t splashAttrs = (3ULL << 53) | (1ULL << 10) | (3ULL << 6) | 3;
+   // i564: the first fetch faulted at once with FSYNR0 level 0, so the walk may start at level 0 although T0SZ 32 means level 1. One table
+-  // serves every level: [0] points back at itself (level 0 -> level 1, level 1 -> level 2 for the window), [2] and [3] are the 1 GiB
+-  // blocks, [128 + t] the window's level 3 tables. The second page stays unused.
+-  (void) l2;
++  // serves every level: [0] points back at itself (level 0 -> level 1, level 1 -> level 2 for the window), [2] is the 1 GiB identity
++  // block for 0x80000000..0xbfffffff, [3] is the splash L2 table, [128 + t] the window's level 3 tables.
+   l1[0] = pa | 3;
+   l1[2] = 0x80000000ULL | attrs | 1;
+-  l1[3] = 0xc0000000ULL | attrs | 1;
+-  for (uint32_t t = 0; t < kDpuSlots * kDpuSlotTables; ++t) l1[(kDpuWindow >> 21) + t] = (pa + (2 + t) * 4096ULL) | 3;
++  for (uint32_t t = 0; t < kDpuSlots * kDpuSlotTables; ++t) l1[(kDpuWindow >> 21) + t] = (page (2 + t)) | 3;
++  // Group 3 becomes a table so the splash reservation can be described page by page. Pages the
++  // reservation does not cover are left invalid on purpose: a fetch that runs off the splash
++  // bounds then faults and is caught by the watch below instead of reading whatever is behind it.
++  l1[3] = page (splashL2) | 3;
++  uint64_t *identity = l1 + 512 * splashL2;
++  for (unsigned i = 0; i < splashBlocks; ++i) {
++    const unsigned index = splashL2 + 1 + i;
++    identity[((splashAligned >> 21) & 511) + i] = page (index) | 3;
++    for (unsigned j = 0; j < 512; ++j) {
++      const uint64_t phys = splashAligned + uint64_t (i) * large + j * 4096;
++      if (phys >= splash && phys < splashEnd) l1[index * 512 + j] = phys | splashAttrs;
++    }
++  }
+   dpuClean (l1, bytes);
+   const uint32_t old[5] = {read32 (cb, 0x20), read32 (cb, 0x24), read32 (cb, 0x10), read32 (cb, 0x30), read32 (cb, 0x38)};
+   gDpuLiveCb = cb;
+@@ -1191,12 +1245,16 @@ static bool hostBringUp (const char **why)
+     }
+     native_ufs_extra_stream = 0x80000000U | extraReport[0];
+   }
+-  // The display's streams (sheng-dpu=2 or more, or sheng-dpu-scanout), read here for the same reason: what the boot loader left for 0x1c00 and 0x1c02 (`iommus =
+-  // <&apps_smmu 0x1c00 0x2>`), the first step of letting the display fetch the compositor's pages. Nothing is written.
+-  uint32_t dpu = 0, scanout = 0;
++  // The display's streams, read here for the same reason: what the boot loader left for 0x1c00 and
++  // 0x1c02 (`iommus = <&apps_smmu 0x1c00 0x2>`), the first step of letting the display fetch the
++  // compositor's pages. Nothing is written. tb710fu-dpu-scanout is this board's own option; the
++  // Sheng arguments are still parsed so a Sheng board keeps its documented behaviour, and both
++  // reach the same survey and table because the SMMU is the same one.
++  uint32_t dpu = 0, scanout = 0, tbScanout = 0;
+   PE_parse_boot_argn ("sheng-dpu", &dpu, sizeof (dpu));
+   PE_parse_boot_argn ("sheng-dpu-scanout", &scanout, sizeof (scanout));
+-  if (dpu >= 2 || scanout) {
++  PE_parse_boot_argn ("tb710fu-dpu-scanout", &tbScanout, sizeof (tbScanout));
++  if (dpu >= 2 || scanout || tbScanout) {
+     const uintptr_t s = gHost.smmu;
+     const uint32_t idr0 = read32 (s, 0x20), idr1 = read32 (s, 0x24);
+     const unsigned groups = (idr0 & 255) > 128 ? 128 : (idr0 & 255), banks = idr1 & 255;
+@@ -1156,8 +1160,14 @@ static bool hostBringUp (const char **why)
+     const uint32_t found = native_ufs_dpu_smmu[4], bank = found >> 16;
+-    if (scanout && found != 0xffffffffU && bank < banks && ((native_ufs_dpu_smmu[6] >> 16) & 3) == 0 && !(native_ufs_dpu_smmu[9] & 1) &&
++    // tbScanout has to appear here too, not only in the survey gate above. With just
++    // tb710fu-dpu-scanout=1 the outer condition was satisfied, the survey ran, and this
++    // inner condition then compared scanout (still 0, because that word only reads
++    // sheng-dpu-scanout) against a real bank and took the else branch, so dpuEnable()
++    // was never called and native_ufs_dpu_state stayed 0. v30 measured exactly that:
++    // "direct refused ... armed=0 dpu_state=00000000".
++    if ((scanout || tbScanout) && found != 0xffffffffU && bank < banks && ((native_ufs_dpu_smmu[6] >> 16) & 3) == 0 && !(native_ufs_dpu_smmu[9] & 1) &&
+         ((native_ufs_dpu_smmu[7] >> 16) & 3) == 1) {
+       dpuEnable (s, s + (pages + bank) * 4096, bank, native_ufs_dpu_smmu[9]);
+-    } else if (scanout) {
++    } else if (scanout || tbScanout) {
+       native_ufs_dpu_state = 0xdead0001U;
+     }
+   }
+@@ -2259,6 +2317,13 @@ bool NativeUfs::start (IOService *provider)
+       return false;
+     }
+   }
++  // This board's own display-stream option, tb710fu-dpu-scanout, is deliberately not refused
++  // above and is not read here either: the survey that consumes it runs from the SMMU setup path
++  // further down, where the SMMU base is already known, and reads it there. Keeping the check in
++  // one place means an argument can never arm the DPU path on a board whose SMMU setup never
++  // reaches that code. The Sheng arguments above stay refused because they name the other board's
++  // streams: sheng-dpu-scanout carries that board's expectations (display on a specific bank with
++  // SCTLR 0xe0) and sheng-wifi drives its own Wi-Fi SMMU window.
+   unsigned diagnostic = 0;
+   PE_parse_boot_argn ("native-ufs-diagnostics", &diagnostic, sizeof (diagnostic));
+   gRootDiagnosticEnabled = diagnostic == 1;

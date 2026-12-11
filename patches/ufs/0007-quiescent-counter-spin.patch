@@ -1,0 +1,73 @@
+Subject: [PATCH] Spin on mach_absolute_time instead of timer-backed delays
+
+Origin-Commit: 64c8dfb (rewritten clean without 0004/0005/0006 probe dependencies)
+Upstream-Ref: UniXNU/ShengUfs@99d8bcd3e43dd24fc3c8437c67b5d4cc71ab94d0
+
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index 20fd0c2..b92b485 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -988,8 +988,23 @@ static void hostWrite (unsigned offset, uint32_t value)
+   __asm__ volatile ("dsb sy" ::: "memory");
+ }
+ 
++// Quiescent spin on mach_absolute_time (masked-interrupt bring-up cannot use timer-backed IODelay/IOSleep).
++static void hostSpinUs (uint64_t microseconds)
++{
++  uint64_t deadline = 0;
++  clock_interval_to_deadline (static_cast<uint32_t> (microseconds), kMicrosecondScale, &deadline);
++  while (mach_absolute_time () < deadline) {
++    __asm__ volatile ("yield" ::: "memory");
++  }
++}
++
+ #include "RootQueue.h"
+ 
++#define TB710FU_CMD_SPIN_PROVIDER 1
++static void tb710fuCmdSpinUs (uint64_t microseconds)
++{
++  hostSpinUs (microseconds);
++}
+ #include "RootCommands.h"
+ 
+ // Bring the live controller up for reading: map, SMMU pass-through for the UFS stream, take over
+@@ -1268,18 +1283,18 @@ static bool hostBringUp (const char **why)
+       *why = "wake (START STOP UNIT)";
+       return false;
+     }
+-    IOSleep (50);
++    hostSpinUs (50000);
+   }
+   gRootDiagnostic.stage = "LUN ready";
+   for (unsigned attempt = 0; attempt < 20; attempt++) {
+     uint8_t tur[6] = { 0, 0, 0, 0, 0, 0 };
+     uint32_t scsi = 0;
+     if (hostScsi (0, tur, 6, false, 0, 200000, &scsi) == kIOReturnSuccess) {
+       gHost.ready = true;
+       return true;
+     }
+     if (gHost.poisoned) break;
+-    IOSleep (10);
++    hostSpinUs (10000);
+   }
+   gHost.ready = false;
+   *why = "LUN 0 not ready";
+diff --git a/RootCommands.h b/RootCommands.h
+index 2cebfac..5bfd2d3 100644
+--- a/RootCommands.h
++++ b/RootCommands.h
+@@ -10,7 +10,13 @@ struct HardwareTransferPort {
+     return *reinterpret_cast<volatile uint32_t *> (gHost.virt + 8) & 0xff;
+   }
+   bool expired () { return mach_absolute_time () >= deadline; }
+-  void delay () { IODelay (2); }
++  void delay () {
++#if defined(TB710FU_CMD_SPIN_PROVIDER) && TB710FU_CMD_SPIN_PROVIDER
++    tb710fuCmdSpinUs (2);
++#else
++    IODelay (2);
++#endif
++  }
+ };
+ 
+ static void putBe32 (uint8_t *at, uint32_t value)
