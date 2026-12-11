@@ -1,5 +1,30 @@
 # 自动化闭环：哪些环节真的不需要人
 
+> **2026-12-12 00:40 更正 —— 最重要的一条限制**
+>
+> agent 进程与你自己的 shell **不在同一个 mount namespace**。实测：
+>
+> ```
+> 5297 ... /dev rw,nosuid,relatime - devtmpfs udev ...      ← 你的 shell 看到的
+> 5302 ... / /dev rw,nosuid,nodev,relatime - tmpfs size=32768k,uid=1000  ← agent 看到的
+> readlink /proc/self/ns/mnt -> mnt:[4026532741]
+> ```
+>
+> `/dev` 在 agent 的命名空间里被一个 32 MB 的 tmpfs **覆盖**，只有
+> null/zero/tty/urandom/random/full/shm 七项。因此：
+>
+> - 你 `sudo mknod /dev/bus/usb/001/008` 建出来的节点在 devtmpfs 上，**agent 永远看不到**；
+> - agent 也没有 `CAP_SYS_ADMIN` 去 `nsenter -t <你的 pid> -m`（`CapEff=0`，且 `NoNewPrivs=1` 让 sudo 在问密码前就退出）；
+> - libusb、pyusb、edl、fastboot 全都因此不可用。**adb 能用只是因为它的 server 跑在容器外**（`127.0.0.1:5037`）。
+>
+> 另外：在**你的**命名空间里 devtmpfs 会自动建 `/dev/bus/usb/*/*`，所以
+> `tools/setup-usb-nodes.sh` 对你其实是不必要的——它原本是给 agent 侧准备的，
+> 而现在证明那条路根本走不通。
+>
+> **结论：刷写和读控制台这两步只能由你在自己的 shell 里执行。**
+> agent 能做的是它上游的全部：构建、打包、校验、生成计划、解读日志。
+> 为此提供了 `tools/flash-and-watch.sh`：一条命令完成「进 9008 → 校验 → 刷入 → 抓控制台日志」。
+
 这份文档只写**已经在本机验证过的事实**，不写设想。每一项都标了验证方式。
 
 ## 1. 闭环长什么样
