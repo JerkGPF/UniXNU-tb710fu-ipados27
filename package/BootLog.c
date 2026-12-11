@@ -84,8 +84,10 @@ extern volatile uint32_t native_legacy_rej_rects[2][4] __attribute__((weak_impor
 extern char native_legacy_rej_class[32] __attribute__((weak_import));
 // Signals to started cores whose SIGPdisabled had never been cleared (xnu cpu_common.c sheng_sigp_recover).
 extern volatile uint32_t sheng_sigp_recovered __attribute__((weak_import));
-extern volatile uint32_t sheng_idle_sigp_cleared __attribute__((weak_import)), sheng_idle_sigp_refused __attribute__((weak_import)),
-  sheng_idle_enter[8] __attribute__((weak_import)), sheng_idle_disallowed[8] __attribute__((weak_import));
+extern volatile uint32_t volatile uint32_t sheng_idle_sigp_cleared __attribute__((weak_import));
+extern volatile uint32_t sheng_idle_sigp_refused __attribute__((weak_import));
+extern volatile uint32_t sheng_idle_enter[8] __attribute__((weak_import));
+extern volatile uint32_t sheng_idle_disallowed[8] __attribute__((weak_import));
 extern volatile uint32_t native_hid_input_events[8] __attribute__((weak_import));
 extern volatile int native_hid_input_results[8] __attribute__((weak_import));
 extern char native_hid_input_registry[2048] __attribute__((weak_import));
@@ -166,22 +168,32 @@ extern volatile int native_gestalt_cache_status __attribute__((weak_import));
 extern volatile int native_ls_store_status __attribute__((weak_import));
 extern volatile uint64_t native_data_persist_present __attribute__((weak_import));
 // Data disk I/O (RamBlock NativeRamBlock.cpp) and the store window's commands (ShengUfs NativeUfs.cpp), in mach_absolute_time ticks.
-extern volatile uint64_t native_data_io_reads __attribute__((weak_import)), native_data_io_read_bytes __attribute__((weak_import)),
-    native_data_io_read_ticks __attribute__((weak_import)), native_data_io_writes __attribute__((weak_import)),
-    native_data_io_write_bytes __attribute__((weak_import)), native_data_io_write_ticks __attribute__((weak_import)),
-    native_data_io_gate_ticks __attribute__((weak_import)), native_data_io_max_ticks __attribute__((weak_import)),
-    native_data_flushes __attribute__((weak_import)), native_data_flush_ticks __attribute__((weak_import)),
-    native_data_flush_blocks __attribute__((weak_import)), native_data_timer_flushes __attribute__((weak_import));
+extern volatile uint64_t volatile uint64_t native_data_io_reads __attribute__((weak_import));
+extern volatile uint64_t native_data_io_read_bytes __attribute__((weak_import));
+extern volatile uint64_t native_data_io_read_ticks __attribute__((weak_import));
+extern volatile uint64_t native_data_io_writes __attribute__((weak_import));
+extern volatile uint64_t native_data_io_write_bytes __attribute__((weak_import));
+extern volatile uint64_t native_data_io_write_ticks __attribute__((weak_import));
+extern volatile uint64_t native_data_io_gate_ticks __attribute__((weak_import));
+extern volatile uint64_t native_data_io_max_ticks __attribute__((weak_import));
+extern volatile uint64_t native_data_flushes __attribute__((weak_import));
+extern volatile uint64_t native_data_flush_ticks __attribute__((weak_import));
+extern volatile uint64_t native_data_flush_blocks __attribute__((weak_import));
+extern volatile uint64_t native_data_timer_flushes __attribute__((weak_import));
 extern volatile uint32_t native_data_write_back __attribute__((weak_import));
-extern volatile uint64_t native_ufs_store_rd_ops __attribute__((weak_import)), native_ufs_store_rd_ticks __attribute__((weak_import)),
-    native_ufs_store_wr_ops __attribute__((weak_import)), native_ufs_store_wr_ticks __attribute__((weak_import)),
-    native_ufs_store_sync_ops __attribute__((weak_import)), native_ufs_store_sync_ticks __attribute__((weak_import)),
-    native_ufs_store_max_ticks __attribute__((weak_import));
+extern volatile uint64_t volatile uint64_t native_ufs_store_rd_ops __attribute__((weak_import));
+extern volatile uint64_t native_ufs_store_rd_ticks __attribute__((weak_import));
+extern volatile uint64_t native_ufs_store_wr_ops __attribute__((weak_import));
+extern volatile uint64_t native_ufs_store_wr_ticks __attribute__((weak_import));
+extern volatile uint64_t native_ufs_store_sync_ops __attribute__((weak_import));
+extern volatile uint64_t native_ufs_store_sync_ticks __attribute__((weak_import));
+extern volatile uint64_t native_ufs_store_max_ticks __attribute__((weak_import));
 // Command slots (ShengUfs RootCommands.h) and the root windows' reads: their count, transport time and integrity check time (CNTPCT ticks).
 extern void native_ufs_slot_stats(uint32_t *, uint32_t *, uint64_t *) __attribute__((weak_import));
 extern void native_ufs_stats_text(char *, size_t) __attribute__((weak_import));
-extern volatile uint64_t native_ufs_block_reads __attribute__((weak_import)), native_ufs_read_ticks __attribute__((weak_import)),
-    native_ufs_verify_ticks __attribute__((weak_import));
+extern volatile uint64_t volatile uint64_t native_ufs_block_reads __attribute__((weak_import));
+extern volatile uint64_t native_ufs_read_ticks __attribute__((weak_import));
+extern volatile uint64_t native_ufs_verify_ticks __attribute__((weak_import));
 extern volatile int native_staged_apps_stage __attribute__((weak_import));
 extern volatile int32_t native_buttons_stats[10] __attribute__((weak_import));
 // Platform sleep: ShengSleep.cpp's counters and ArmCpu's (drivers/ArmCpu/ArmCpuSleep.h layout).
@@ -328,11 +340,20 @@ extern char native_video_fw_text[4][100] __attribute__((weak_import));
 extern volatile uint32_t native_video_fw_lines __attribute__((weak_import));
 extern char native_video_fw_error[6][200] __attribute__((weak_import));
 extern volatile uint32_t native_video_fw_errors __attribute__((weak_import));
-extern volatile uint32_t vt_paravirt_stage __attribute__((weak_import)), vt_paravirt_opens __attribute__((weak_import)),
-    vt_paravirt_messages __attribute__((weak_import)), vt_paravirt_refused __attribute__((weak_import));
-extern volatile uint32_t vt_host_sessions __attribute__((weak_import)), vt_host_frames_in __attribute__((weak_import)),
-    vt_host_frames_out __attribute__((weak_import)), vt_host_frames_dropped __attribute__((weak_import)),
-    vt_host_errors __attribute__((weak_import)), vt_host_error_stage __attribute__((weak_import));
+/* TB710FU: one declaration per line. build-sheng-source-storage.py's
+ * weak_defaults() matches single-line `extern ... weak_import);` only; the
+ * multi-line, multi-declarator form was skipped, so the kernel link (which
+ * cannot leave weak imports undefined) failed on vt_paravirt_*/vt_host_*. */
+extern volatile uint32_t vt_paravirt_stage __attribute__((weak_import));
+extern volatile uint32_t vt_paravirt_opens __attribute__((weak_import));
+extern volatile uint32_t vt_paravirt_messages __attribute__((weak_import));
+extern volatile uint32_t vt_paravirt_refused __attribute__((weak_import));
+extern volatile uint32_t vt_host_sessions __attribute__((weak_import));
+extern volatile uint32_t vt_host_frames_in __attribute__((weak_import));
+extern volatile uint32_t vt_host_frames_out __attribute__((weak_import));
+extern volatile uint32_t vt_host_frames_dropped __attribute__((weak_import));
+extern volatile uint32_t vt_host_errors __attribute__((weak_import));
+extern volatile uint32_t vt_host_error_stage __attribute__((weak_import));
 extern volatile int32_t vt_host_error_value __attribute__((weak_import));
 extern char vt_host_trace[64][112] __attribute__((weak_import));
 extern volatile uint32_t vt_host_trace_count __attribute__((weak_import));
@@ -402,12 +423,15 @@ extern uint32_t native_gpu_perf_vote[2] __attribute__((weak_import));
 extern volatile uint32_t native_gpu_dcvs[15] __attribute__((weak_import));
 extern unsigned armcpu_stats_row(unsigned index, char *row, unsigned size) __attribute__((weak_import));
 extern volatile uint32_t sheng_edge_cross_type_steals[2] __attribute__((weak_import)), sheng_edge_idle_beside_excess[2] __attribute__((weak_import));
-extern uint64_t cs_native4k_read_ticks __attribute__((weak_import)), cs_native4k_hash_ticks __attribute__((weak_import)),
-  cs_native4k_bytes __attribute__((weak_import));
+extern uint64_t uint64_t cs_native4k_read_ticks __attribute__((weak_import));
+extern uint64_t cs_native4k_hash_ticks __attribute__((weak_import));
+extern uint64_t cs_native4k_bytes __attribute__((weak_import));
 extern unsigned long cs_native4k_ready_blobs __attribute__((weak_import));
-extern uint64_t cs_native4k_digest_wall[2] __attribute__((weak_import)), cs_native4k_digest_cpu[2] __attribute__((weak_import)),
-  cs_native4k_digest_bytes[2] __attribute__((weak_import)), cs_native4k_chunk_ticks __attribute__((weak_import)),
-  cs_native4k_record_ticks __attribute__((weak_import));
+extern uint64_t uint64_t cs_native4k_digest_wall __attribute__((weak_import));
+extern uint64_t cs_native4k_digest_cpu[2] __attribute__((weak_import));
+extern uint64_t cs_native4k_digest_bytes[2] __attribute__((weak_import));
+extern uint64_t cs_native4k_chunk_ticks __attribute__((weak_import));
+extern uint64_t cs_native4k_record_ticks __attribute__((weak_import));
 extern unsigned long cs_native4k_chunks_made __attribute__((weak_import));
 extern volatile uint32_t sheng_edge_idle_beside_queued[2][8] __attribute__((weak_import));
 extern volatile uint32_t native_touch_cost[9] __attribute__((weak_import));

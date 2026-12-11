@@ -646,7 +646,10 @@ static uint64_t boot_diag_scan_locked(uint64_t budget) {
     if (used + cost <= budget) {++shots_kept; used += cost;} else shot_time[i] = 0xffffffffu;
   }
   path_total = 0;
-  path_trace = sheng_touch_trace_freeze ? sheng_touch_trace_freeze(&path_total) : NULL;
+  /* TB710FU: the sheng touch-trace provider (drivers/ShengNovatekTouch) is not
+   * part of this build; a weak_import would still be a hard undefined symbol in
+   * the kernel link. Skip the touch-path capture instead. */
+  path_trace = NULL;
   path_kept = path_total > TouchTraceCapacity ? TouchTraceCapacity : path_total;
   if (path_trace) {
     const uint64_t cost = 24 + strlen("kernel.touchpath.bin") + 16 + (uint64_t)path_kept * sizeof(*path_trace);
