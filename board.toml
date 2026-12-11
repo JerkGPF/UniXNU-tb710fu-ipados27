@@ -51,7 +51,7 @@ archives = [
   "component:ShengUfs",
   "build-sheng-source-storage.py --policy-dir scripts/policies/ipados-27.0.1-24A446",
   "component:RamBlock",
-  "build-fileset-release-reference.py --lto",
+  "build-fileset-release-reference.py --tree . --lto",
 ]
 
 [kernel.prelink]
