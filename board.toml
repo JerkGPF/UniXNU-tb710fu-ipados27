@@ -5,7 +5,10 @@ name = "tb710fu"
 soc = "SM8650Q-AB"
 soc_source = "sm8650"
 os_profile = "ipados-27.0.1-24A446"
-kit = "tb710fu"
+# kit names the tree slot for the device package: tree/kits/<kit>.
+# build-sheng-source-storage.py resolves its device sources under kits/sheng
+# (upstream convention), so the package must be linked there, not kits/tb710fu.
+kit = "sheng"
 description = "Lenovo TB710FU: iPadOS 27 (24A446) port on the verified macOS desktop baseline (main fa3f7b0)"
 example = false
 
