@@ -35,6 +35,13 @@ patch_series = [
   # power hook (not a macOS-only patch), so it is kept in the minimal OS stack.
   "device:patches/pre-os/series",
   "os:patches/xnu/series",
+  # The device patches apply LAST, after the OS profile: zzz-boot-progress
+  # rewrites bsd_init.c / kern_exec.c / kern_exit.c / serial_console.c /
+  # pe_kprintf.c, so anything touching those files must come after it. This
+  # series was missing entirely, which is why _unixnu_kernel_stack_shift was
+  # absent and prelink's reviewed site rejected the build, and why
+  # native_source_storage_start was never called (no root mount).
+  "device:patches/xnu/core/series",
 ]
 # Storage stack: sheng's iOS-ABI path. build-sheng-source-storage.py bundles
 # ShengUfs + RamBlock + VerifiedRoot sources and needs the shipped signed policy

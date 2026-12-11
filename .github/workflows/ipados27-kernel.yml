@@ -57,7 +57,7 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   OS_PROFILE: 27
-  UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+  UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id || secrets.UNIXNU_UNIQUE_CHIP_ID }}
 
 defaults:
   run:
@@ -122,7 +122,7 @@ jobs:
       - name: "Stage 1 - strict prelink (verify mode without a seed, full mode with --init-data)"
         working-directory: core
         env:
-          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id || secrets.UNIXNU_UNIQUE_CHIP_ID }}
           DATA_SEED: ${{ inputs.data_seed }}
         run: |
           set -euo pipefail
@@ -155,7 +155,7 @@ jobs:
         if: inputs.data_seed == 'full'
         working-directory: core
         env:
-          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id || secrets.UNIXNU_UNIQUE_CHIP_ID }}
         run: |
           set -euo pipefail
           OUT=out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27

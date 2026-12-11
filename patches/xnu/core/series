@@ -1,13 +1,30 @@
-0001-tb710fu-gate-owner-authenticated-open.patch
-0002-tb710fu-gate-optional-exit-trace.patch
+# TB710FU device XNU patches for xnu-12377.121.6, in application order.
+#
+# These apply AFTER arch + pre-os + os profile patches (board.toml patch_series
+# puts "device:patches/xnu/core/series" last), which is what makes them usable:
+# the os profile's zzz-boot-progress.patch already rewrites bsd_init.c,
+# kern_exec.c, kern_exit.c, serial_console.c and pe_kprintf.c.
+#
+# Five patches from the previous port are intentionally NOT listed, because they
+# edit exactly those regions and no longer apply:
+#   0001-tb710fu-gate-owner-authenticated-open   vfs_syscalls.c  (macOS gate)
+#   0002-tb710fu-gate-optional-exit-trace        kern_exit.c     (macOS gate)
+#   0005-tb710fu-cdc-kernel-log-tap              serial_console.c, pe_kprintf.c
+#   0007-tb710fu-cdc-start                       bsd_init.c
+#   0010-tb710fu-macos27-services                bsd_init.c, kern_exec.c (macOS only)
+# 0010 is macOS-only by construction; 0001/0002 are macOS owner gates; 0005/0007
+# are the CDC console, which needs a rewrite against the current tree (the CDC
+# driver is also not in any archive yet) and is tracked separately.
+#
+# Verified by applying all 17 in this order onto a copy of the prepared tree:
+# 17/17 succeed, and both critical products are present afterwards:
+#   osfmk/kern/stack.c:162  unixnu_kernel_stack_shift   (prelink reviewed site)
+#   bsd/kern/bsd_init.c:798 native_source_storage_start (root mount)
 0003-tb710fu-kernel-stack-alignment.patch
 0004-native-4k-bootstrap-pool-9g.patch
-0005-tb710fu-cdc-kernel-log-tap.patch
 0006-tb710fu-source-storage-start.patch
-0007-tb710fu-cdc-start.patch
 0008-tb710fu-prelink-overlap-no-hint.patch
 0009-tb710fu-smp-secondary-reset-vector.patch
-0010-tb710fu-macos27-services.patch
 0011-tb710fu-macos-user-va-pmap.patch
 0012-tb710fu-lockdown-mode-state-public.patch
 0013-tb710fu-macos-desiredvnodes.patch
