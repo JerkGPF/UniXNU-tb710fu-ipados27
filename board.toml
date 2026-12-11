@@ -59,6 +59,13 @@ archives = [
   "build-sheng-source-storage.py --policy-dir scripts/policies/ipados-27.0.1-24A446",
   "component:RamBlock",
   "build-fileset-release-reference.py --tree . --lto",
+  # Last, so every other archive is in place when it forces the kernel link to
+  # redo: the script compares its own identity (archive hash, xnu revision, the
+  # pinned LD rule) against a stamp next to mach.development..., deletes the
+  # kernel output when it differs, and the kernel step after this list relinks
+  # with libTb710fuCdcLog.a included. It needs the bootstrap pass to have run
+  # first, which it has: bootstrap generates the C compile records this uses.
+  "build-tb710fu-cdc-log.py",
 ]
 
 [kernel.prelink]

@@ -5,24 +5,27 @@
 # the os profile's zzz-boot-progress.patch already rewrites bsd_init.c,
 # kern_exec.c, kern_exit.c, serial_console.c and pe_kprintf.c.
 #
-# Five patches from the previous port are intentionally NOT listed, because they
-# edit exactly those regions and no longer apply:
-#   0001-tb710fu-gate-owner-authenticated-open   vfs_syscalls.c  (macOS gate)
+# Three patches from the previous port are intentionally NOT listed:
+#   0001-tb710fu-gate-owner-authenticated-open   vfs_syscalls.c  (macOS owner gate)
 #   0002-tb710fu-gate-optional-exit-trace        kern_exit.c     (macOS gate)
-#   0005-tb710fu-cdc-kernel-log-tap              serial_console.c, pe_kprintf.c
-#   0007-tb710fu-cdc-start                       bsd_init.c
 #   0010-tb710fu-macos27-services                bsd_init.c, kern_exec.c (macOS only)
-# 0010 is macOS-only by construction; 0001/0002 are macOS owner gates; 0005/0007
-# are the CDC console, which needs a rewrite against the current tree (the CDC
-# driver is also not in any archive yet) and is tracked separately.
+# They are macOS-only by construction and have no meaning under the iOS ABI.
 #
-# Verified by applying all 17 in this order onto a copy of the prepared tree:
-# 17/17 succeed, and both critical products are present afterwards:
-#   osfmk/kern/stack.c:162  unixnu_kernel_stack_shift   (prelink reviewed site)
-#   bsd/kern/bsd_init.c:798 native_source_storage_start (root mount)
+# 0005 and 0007 ARE listed: they are the CDC console, and on this board that is
+# the only way to see kernel output (there is no physical UART). 0005 was
+# rewritten against the tree this profile produces (see its header); 0007
+# applies unchanged.
+#
+# Verified on a copy of the prepared tree, in this order: every patch applies,
+# and afterwards
+#   osfmk/kern/stack.c:162        unixnu_kernel_stack_shift   (prelink reviewed site)
+#   bsd/kern/bsd_init.c:798       native_source_storage_start (root mount)
+#   bsd/kern/bsd_init.c:797       tb710fu_cdc_start           (console before vfsinit)
 0003-tb710fu-kernel-stack-alignment.patch
 0004-native-4k-bootstrap-pool-9g.patch
+0005-tb710fu-cdc-kernel-log-tap.patch
 0006-tb710fu-source-storage-start.patch
+0007-tb710fu-cdc-start.patch
 0008-tb710fu-prelink-overlap-no-hint.patch
 0009-tb710fu-smp-secondary-reset-vector.patch
 0011-tb710fu-macos-user-va-pmap.patch

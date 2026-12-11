@@ -11,7 +11,24 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / 'kits/tb710fu/Tb710fuUsbCdc'
+
+
+def _package():
+    """Locate Tb710fuUsbCdc inside the assembled tree.
+
+    The device package is linked into the tree under the board's kit name
+    (tree/kits/<kit> -> the device's package/), and that name is per-board
+    ("sheng" here), so do not hard-code it. Fall back to the old layout for a
+    checkout that still keeps it under kits/tb710fu/.
+    """
+    for pattern in ('kits/*/Tb710fuUsbCdc', 'kits/tb710fu/Tb710fuUsbCdc', 'package/Tb710fuUsbCdc'):
+        for candidate in sorted(ROOT.glob(pattern)):
+            if candidate.is_dir():
+                return candidate
+    return ROOT / 'kits/tb710fu/Tb710fuUsbCdc'
+
+
+PACKAGE = _package()
 OUT = ROOT / 'build/tb710fu-cdc-log'
 RECORD = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json'
 SOURCES = [PACKAGE / name for name in ('CdcKernelTap.c', 'CdcLogRing.c',

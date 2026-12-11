@@ -1,16 +1,29 @@
-Subject: [PATCH] tb710fu: tap kernel console and kprintf into opt-in CDC ring
+Subject: [PATCH] tb710fu: tap kernel console and kprintf into the opt-in CDC ring
 
-Origin-Commit: fa7b62f (rewritten clean; absorbs disableConsoleOutput tap from f7edfa5)
-Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
-Reason: Tap console/kprintf output into the DWC3 USB CDC ring under XNU_TB710FU_CDC
-with zero ramoops or LiveLog dependencies, preserving output after video acquisition
-sets disableConsoleOutput.
+Origin: 0005-tb710fu-cdc-kernel-log-tap.patch from the previous port, rewritten
+against the tree this profile actually produces. The original applied to a
+serial_console.c that still had the console_mirror branch and a different
+_cnputs shape; the iPadOS 27 profile's zzz-boot-progress.patch changes the same
+regions first, so the old hunks no longer match.
+
+Everything else is unchanged in intent: under XNU_TB710FU_CDC the console and
+kprintf paths mirror every byte into tb710fu_cdc_log_tap_putc() so output
+survives disableConsoleOutput (set once video acquisition succeeds) and the
+boot_progress short-circuit. The tap is a no-op ring write until CdcXnu.c
+starts the DWC3 transport at vfsinit (0007).
+
+Reason: without this, a bring-up on this board is blind - there is no physical
+UART, so the DWC3 CDC-ACM console is the only way to see kernel output.
+
+Verification: applied on a copy of the prepared tree after the other device
+patches; both files compile as C (block-scope extern declarations, no new
+headers), and the tap calls only exist behind the macro.
 
 diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
-index 7aae936..607a8a1 100644
+index 3a49734..711d930 100644
 --- a/osfmk/console/serial_console.c
 +++ b/osfmk/console/serial_console.c
-@@ -256,7 +256,12 @@ get_cons_ops_index(void)
+@@ -252,7 +252,12 @@ get_cons_ops_index(void)
  static inline void
  _cnputc(char c, bool poll)
  {
@@ -23,7 +36,7 @@ index 7aae936..607a8a1 100644
  	bool in_debugger = (kernel_debugger_entry_count > 0);
  	const uint32_t idx = get_cons_ops_index();
  
-@@ -266,6 +271,9 @@ _cnputc(char c, bool poll)
+@@ -262,6 +267,9 @@ _cnputc(char c, bool poll)
  		_cnputc('\r', poll);
  	}
  
@@ -31,9 +44,9 @@ index 7aae936..607a8a1 100644
 +	tb710fu_cdc_log_tap_putc(c);
 +#endif
  	cons_ops[idx].putc(c, poll);
- 	if (console_mirror) {
- 		cons_ops[idx == SERIAL_CONS_OPS ? VC_CONS_OPS : SERIAL_CONS_OPS].putc(c, poll);
-@@ -284,10 +292,27 @@ _cnputc(char c, bool poll)
+ }
+ 
+@@ -277,10 +285,27 @@ _cnputc(char c, bool poll)
   *             waiting for an interrupt when the hardware device isn't ready
   * @param size The number of characters to print to the console.
   */
@@ -61,7 +74,7 @@ index 7aae936..607a8a1 100644
  		return;
  	}
  
-@@ -533,6 +558,9 @@ void
+@@ -526,6 +551,9 @@ void
  console_write(char *str, int size)
  {
  	if (disableConsoleOutput) {
@@ -71,7 +84,7 @@ index 7aae936..607a8a1 100644
  		return;
  	}
  
-@@ -618,6 +646,9 @@ void
+@@ -611,6 +639,9 @@ void
  console_write_unbuffered(char c)
  {
  	if (disableConsoleOutput) {
