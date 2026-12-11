@@ -148,14 +148,17 @@ MEMORY_PROTECTION = "TRUE"
 SHIP_MODE = "FALSE"
 BUILDID_STRING = "tb710fu-clean-development"
 
-# [userdata] GPT geometry measured on the device in TWRP (sgdisk --print on
-# /dev/block/sda, 4096-byte logical sectors). userdata is partition 14, the
-# last one; the table has no free sectors. These numbers are the CAPACITY
-# ceiling userdata.build checks, not the size of the produced image.
-#   start 5105064, end 61390842 -> 56285779 sectors * 4096 = 214.71 GiB
+# [userdata] GPT geometry, re-read from this device's own 9008 backup
+# (work/backup/device-20261205-123859/backup.json in the previous port repo):
+#   userdata: lun0, start 5105064, 25045587 sectors, sector = 4096 B
+#   lun0: 30150656 sectors x 4096 = 123,497,066,496 B (115.0 GiB)
+# so userdata ends at LBA 30150650, i.e. the last sector of lun0.
+# The earlier 61390842 came from the 256 GB sample and is WRONG for this 128 GB
+# unit (that is 214.71 GiB, more than the whole disk). These numbers are the
+# CAPACITY ceiling userdata.build checks, not the size of the produced image.
 [userdata]
 first_lba = 5105064
-last_lba = 61390842
+last_lba = 30150650
 lba_bytes = 4096
 
 # The ipados-27.0.1-24A446 profile provides [userdata] windows (OS, SystemOS)
@@ -186,13 +189,29 @@ lba_bytes = 4096
 #                       instead of requiring one 5 GiB free run.
 # Evidence: docs/MEMORY_MAP_8GB.md, scripts/check-tb710fu-memory-map.py
 [payload]
-# The FatFs volume DarwinBoot mounts from vendor_boot. The macOS baseline used 86 MiB.
-# iPadOS 27 must be RE-MEASURED from this clean build: the previous_project measured ~91.8 MiB
-# (kernel 33c16fac...) and needed 112 MiB, but that sha/size is a PRIOR measurement and is NOT
-# trusted here (user requested a fully clean rebuild). Keep 112 MiB as a conservative STARTING
-# value only; replace it with the new kernel's actual size + Data seed + trust + addon before
-# payload build, and confirm encoded ramdisk <= 96 MiB / vendor_boot budget.
-size_mib = 112  # PROVISIONAL: re-derive from clean kernel build, do not treat as final
+# The FatFs volume DarwinBoot mounts from vendor_boot.
+#
+# HARD CAPACITY LIMIT (from this device's own backup): vendor_boot_a is
+# 24576 sectors x 4096 = 96 MiB, and the stock vendor_boot_a.bin in the 9008
+# backup is exactly 100,663,296 B = 96 MiB. The baseline's 86 MiB payload plus
+# ~10 MiB of stock ramdisk/DTB/vbmeta/AVB signature lands exactly on that 96 MiB.
+# So 86 MiB is the MAXIMUM volume size; anything larger cannot be flashed.
+# The earlier 112 MiB here was impossible by construction (line inherited from a
+# 256 GB sample note) and is replaced.
+#
+# Consequence: the kernel does NOT fit raw. It is ~142.7 MiB uncompressed and
+# ~22.5 MiB as LZMA_ALONE (docs/LZMA_KERNEL.md). The payload must therefore carry
+# a compressed kernel, and DarwinBoot must be built with
+# firmware/patches/0002-darwinboot-lzma-kernel.patch (applied by
+# `tools/ci_firmware.py build --lzma`); it detects the LZMA_ALONE header and
+# expands it before parsing. NOTE: core's `unixnu payload` does not compress --
+# the only compressor in either repo is the baseline's
+# tools/package_source_storage.py (manifest driven). Wiring that step is still
+# open; see 10-完整复盘-2026-12-11.md risk 10.
+#
+# Budget at 86 MiB: LZMA kernel ~22.5 + iPadOS Data seed ~21.8 + TrustCache
+# ~0.45 + GPU addon (only if staged) 27.7 -> ~72.5 MiB, inside the volume.
+size_mib = 86
 # iPadOS 27 (24A446) boot-args = verified TB710FU hardware layer (main fa3f7b0)
 # + official sheng iPadOS27 OS semantics. macOS-only args removed:
 #   apfs-boot-shim / fb-half / gpu-bundle-system / gpu-stock-dvfs / battery /

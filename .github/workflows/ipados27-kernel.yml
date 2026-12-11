@@ -23,9 +23,13 @@ on:
         # is a separate single-variable upgrade AFTER this baseline builds.
         default: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
       unique_chip_id:
-        description: platform seed of THIS device (device property, not a secret)
+        description: >-
+          Platform seed of THIS device (device property, not a secret).
+          Mandatory: the previous port's board.toml marks it "required" and no
+          value is committed or recoverable from either repo. A wrong seed makes
+          the owner-Data volume unreadable. Keep it in a repository secret.
         type: string
-        default: '2d18c33177e5f39f'
+        required: true
 
 permissions:
   contents: read
