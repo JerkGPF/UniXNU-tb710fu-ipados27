@@ -83,6 +83,10 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="连上平板完整校验并打印计划，不写入")
     ap.add_argument("--yes", action="store_true", help="不交互确认（自动化循环用）")
     ap.add_argument("--no-reset", action="store_true", help="写完后留在 9008")
+    ap.add_argument("--save-current", type=Path,
+                    help="写之前把这些分区现在的镜像读出来存到这里（回滚用；默认 logs/edl-current-<时间>）")
+    ap.add_argument("--no-save-current", action="store_true",
+                    help="不保存当前镜像（不推荐：写 A 槽后没有原厂镜像就回不去了）")
     args = ap.parse_args()
 
     flash, sources = load_tb(args.hyperos)
@@ -122,6 +126,25 @@ def main() -> int:
         if input().strip() != word:
             print("已取消，未写入。")
             return 2
+
+    # Rollback guard: read the partitions we are about to overwrite, before the
+    # first write. Slot A is the boot slot, so these images are the only way back
+    # to the stock boot chain unless a full 9008 backup is on hand.
+    if not args.no_save_current:
+        saved = args.save_current or (Path("logs") / f"edl-current-{time.strftime('%Y%m%d-%H%M%S')}")
+        saved.mkdir(parents=True, exist_ok=True)
+        record = {}
+        for item, p in resolved:
+            name = item["partition"]
+            path = saved / f"{name}.img"
+            if path.is_file():
+                print(f"  已存在，跳过读取 {name}: {path}")
+            else:
+                print(f"  读出现有 {name}（{p['bytes'] / 2**20:.1f} MiB）-> {path} …", flush=True)
+                src.read_partition(name, str(path))
+            record[name] = {"bytes": path.stat().st_size, "sha256": flash.file_sha256(path)}
+        (saved / "current-images.json").write_text(json.dumps(record, indent=2) + "\n")
+        print(f"  现有镜像已存 {saved}（回滚就是把这些文件按同名分区写回）")
 
     for item, _p in resolved:
         path = item["image"]
