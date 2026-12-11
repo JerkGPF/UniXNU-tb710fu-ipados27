@@ -203,6 +203,14 @@ lba_bytes = 4096
 #                       instead of requiring one 5 GiB free run.
 # Evidence: docs/MEMORY_MAP_8GB.md, scripts/check-tb710fu-memory-map.py
 [payload]
+# MEASURED, 2026-12-12: the prelinked DEVELOPMENT kernel is 91.48 MiB. The
+# payload also carries the Data seed (~22 MiB), the StaticTrustCache (~0.4 MiB),
+# the ADT and, with [payload.runtime].appsync, the AppSync addon - so the FAT
+# content is ~140 MiB, which is why the previous port used an 86..176 MiB FAT and
+# packed the whole volume as UNXNFAT1 (their 86 MiB FAT became 45.6 MiB of Tiano
+# chunks). 176 is the FAT size; what has to fit the 96 MiB vendor_boot partition
+# is the PACKED result (~65-75 MiB here), not the FAT.
+#
 # The FatFs volume DarwinBoot mounts from vendor_boot.
 #
 # HARD CAPACITY LIMIT (from this device's own backup): vendor_boot_a is
@@ -225,7 +233,7 @@ lba_bytes = 4096
 #
 # Budget at 86 MiB: LZMA kernel ~22.5 + iPadOS Data seed ~21.8 + TrustCache
 # ~0.45 + GPU addon (only if staged) 27.7 -> ~72.5 MiB, inside the volume.
-size_mib = 92
+size_mib = 176
 # The root-policy bundle produced by build-sheng-source-storage.py from
 # scripts/policies/ipados-27.0.1-24A446. `unixnu payload` copies it into the
 # volume as Payloads/kernel.macho.vroot, which is what VerifiedRoot reads to
