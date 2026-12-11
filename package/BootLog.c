@@ -427,7 +427,7 @@ extern uint64_t cs_native4k_read_ticks __attribute__((weak_import));
 extern uint64_t cs_native4k_hash_ticks __attribute__((weak_import));
 extern uint64_t cs_native4k_bytes __attribute__((weak_import));
 extern unsigned long cs_native4k_ready_blobs __attribute__((weak_import));
-extern uint64_t cs_native4k_digest_wall __attribute__((weak_import));
+extern uint64_t cs_native4k_digest_wall[2] __attribute__((weak_import));
 extern uint64_t cs_native4k_digest_cpu[2] __attribute__((weak_import));
 extern uint64_t cs_native4k_digest_bytes[2] __attribute__((weak_import));
 extern uint64_t cs_native4k_chunk_ticks __attribute__((weak_import));

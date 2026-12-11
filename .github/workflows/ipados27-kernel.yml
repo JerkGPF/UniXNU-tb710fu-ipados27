@@ -158,11 +158,31 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Summarise failure logs
+        if: failure()
+        run: |
+          OUT=core/out/tb710fu/ipados-27.0.1-24A446/tb710fu_ipados27
+          echo "== unixnu stage logs =="
+          for f in "$OUT"/logs/*.log; do
+            [ -f "$f" ] || continue
+            echo "--- $(basename "$f")"
+            grep -nE "error:|error |fatal|SystemExit" "$f" | head -20 || true
+          done
+          echo "== per-source compiles under tree/build =="
+          find "$OUT/tree/build" -name '*.log' -type f 2>/dev/null | while read -r f; do
+            n=$(grep -cE "error:" "$f" 2>/dev/null || true)
+            [ "${n:-0}" = "0" ] && continue
+            echo "--- $f ($n errors)"
+            grep -nE "error:" "$f" | head -10
+          done
+
       - name: Upload failure logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: tb710fu-ipados27-logs-${{ github.run_id }}
-          path: core/out/tb710fu/*/*/logs/*.log
+          path: |
+            core/out/tb710fu/*/*/logs/*.log
+            core/out/tb710fu/*/*/tree/build/**/*.log
           if-no-files-found: warn
           retention-days: 7
