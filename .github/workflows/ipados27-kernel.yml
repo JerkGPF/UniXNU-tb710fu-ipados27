@@ -22,6 +22,16 @@ on:
         # upstream.lock.json. Use the locked commit; the lazy-COW fix (f383c9f)
         # is a separate single-variable upgrade AFTER this baseline builds.
         default: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+      data_mount:
+        description: >-
+          first-light: ON builds the shipping kernel, which has CONFIG_XNU_OWNER_DATA_MOUNT=y
+          and therefore REFUSES to package without a Data seed (and a seed needs macOS
+          hdiutil plus an IPSW OS mount). OFF strips that option for one diagnostic run:
+          the kernel then builds and packages with no seed, boots, prints to the CDC
+          console and cannot reach userspace. Use OFF only to prove the kernel runs.
+        type: choice
+        options: [on, off]
+        default: 'off'
       unique_chip_id:
         description: >-
           Platform seed of THIS device (device property, not a secret).
@@ -112,6 +122,23 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "${{ inputs.data_mount }}" = "off" ]; then
+            # first-light variant: no Data volume, so no seed is required and the
+            # 92 MiB payload fits the 96 MiB vendor_boot partition unpacked.
+            python3 - <<'EOF'
+          import pathlib, re
+          path = pathlib.Path('../device/configs/tb710fu_ipados27_defconfig')
+          text = path.read_text()
+          kept = [line for line in text.splitlines()
+                  if not line.startswith(('CONFIG_XNU_OWNER_DATA_MOUNT',
+                                          'CONFIG_XNU_OWNER_DATA_VOLUME_UUID'))]
+          assert len(kept) != len(text.splitlines()), 'first-light: nothing to strip'
+          path.write_text('\n'.join(kept) + '\n')
+          print('first-light: dropped OWNER_DATA_MOUNT and its bound UUID')
+          EOF
+          else
+            echo "shipping variant: keeping CONFIG_XNU_OWNER_DATA_MOUNT"
+          fi
           python3 ./unixnu defconfig tb710fu_ipados27_defconfig -D ../device --os "$OS_PROFILE"
           python3 ./unixnu fetch -D ../device --os "$OS_PROFILE"
 

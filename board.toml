@@ -225,7 +225,7 @@ lba_bytes = 4096
 #
 # Budget at 86 MiB: LZMA kernel ~22.5 + iPadOS Data seed ~21.8 + TrustCache
 # ~0.45 + GPU addon (only if staged) 27.7 -> ~72.5 MiB, inside the volume.
-size_mib = 86
+size_mib = 92
 # The root-policy bundle produced by build-sheng-source-storage.py from
 # scripts/policies/ipados-27.0.1-24A446. `unixnu payload` copies it into the
 # volume as Payloads/kernel.macho.vroot, which is what VerifiedRoot reads to
