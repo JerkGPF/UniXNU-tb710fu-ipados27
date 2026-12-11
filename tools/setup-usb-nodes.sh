@@ -25,9 +25,23 @@
 
 set -eu
 
+SELF=$(readlink -f "$0")
+
 if [ "$(id -u)" != 0 ]; then
   echo "需要 root：sudo bash $0" >&2
   exit 1
+fi
+
+if [ "${1:-}" = "--watch" ]; then
+  # Keep the nodes in step with enumeration. The tablet changes identity several
+  # times per cycle (Android 17ef:7f58 -> EDL 05c6:9008 -> CDC console ->
+  # possibly back), and each identity has a different devnum, so a one-shot run
+  # goes stale. Leave this running in the background and every phase has nodes.
+  echo "watch 模式：每 2 秒同步一次 usb 节点（Ctrl-C 或 kill 停止）"
+  while true; do
+    "$SELF" >/dev/null 2>&1 || true
+    sleep 2
+  done
 fi
 
 mkdir -p /dev/bus/usb
