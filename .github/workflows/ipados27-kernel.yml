@@ -30,7 +30,7 @@ on:
           the kernel then builds and packages with no seed, boots, prints to the CDC
           console and cannot reach userspace. Use OFF only to prove the kernel runs.
         type: choice
-        options: [on, off]
+        options: ['on', 'off']
         default: 'off'
       unique_chip_id:
         description: >-
