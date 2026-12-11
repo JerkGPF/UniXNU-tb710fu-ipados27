@@ -77,8 +77,13 @@ jobs:
 
       - name: Install host tools
         run: |
-          brew install mtools zstd blacktop/tap/ipsw
-          for t in python3 mformat mcopy zstd ipsw; do command -v "$t" || exit 1; done
+          # llvm is keg-only: build-sheng-source-storage.py needs llvm-objcopy at
+          # /opt/homebrew/opt/llvm/bin, and $GITHUB_PATH only affects later steps,
+          # so also export PATH here.
+          brew install mtools zstd llvm blacktop/tap/ipsw
+          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
+          export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
+          for t in python3 mformat mcopy zstd ipsw llvm-objcopy; do command -v "$t" || exit 1; done
           echo "host tools OK"
 
       - name: Select config and fetch inputs
