@@ -1,0 +1,224 @@
+schema_version = 2
+
+[board]
+name = "tb710fu"
+soc = "SM8650Q-AB"
+soc_source = "sm8650"
+os_profile = "ipados-27.0.1-24A446"
+kit = "tb710fu"
+description = "Lenovo TB710FU: iPadOS 27 (24A446) port on the verified macOS desktop baseline (main fa3f7b0)"
+example = false
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
+
+[kernel]
+defconfig = "tb710fu_ipados27_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/ipados.config"]
+patch_series = [
+  "arch:patches/xnu/series",
+  "device:patches/pre-os/series",
+  "os:patches/xnu/series",
+  "device:patches/xnu/core/series",
+  "device:patches/xnu/gpu-abi/series",
+]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-tb710fu-armcpu.py",
+  "build-libpthread-kernel.py",
+  "build-tb710fu-cdc-log.py",
+  "build-tb710fu-gop-display.py",
+  "build-tb710fu-a750.py",
+  "build-tb710fu-power.py",
+  "build-tb710fu-adsp.py",
+  "build-tb710fu-audio.py",
+  "build-tb710fu-input.py",
+  "build-tb710fu-wifi.py",
+  "build-tb710fu-bt.py",
+  "build-tb710fu-source-storage-archive.py",
+  "build-fileset-release-reference.py --lto",
+]
+
+[kernel.prelink]
+tool = "scripts/prelink-tb710fu-kernel.py"
+
+[package.defconfig]
+"ipados-27.0.1-24A446" = "tb710fu_ipados27_defconfig"
+
+[firmware]
+config = "tb710fu"
+dsc = "Platforms/Lenovo/tb710fuPkg/tb710fu.dsc"
+fd = "Build/tb710fuPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+preflight = ["scripts/check-tb710fu-firmware.py"]
+# Binaries is the Project-Silicium/Device-Binaries tree. Only the opt-in
+# TB710FU_ENABLE_UFS build reads it (Binaries/giulia holds the stock Qualcomm
+# DXE set); tools/ci_firmware.py clones it itself for --ufs and creates an
+# empty Binaries/tb710fu for the other variants, so it is deliberately NOT in
+# this submodule list (build firmware would otherwise try to re-init it and
+# collide with the materialised directory).
+submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
+patches = ["Resources/MuPatches/Gic-Spurious.patch"]
+packages = [
+  "{uefi}", "{uefi}/Platforms/Lenovo", "{tree}/package",
+  "{tree}/drivers/DarwinBoot", "{edk2}",
+  "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample",
+  # QrEncoderLib (OneSend log transfer) lives under Common/Mu/MsGraphicsPkg.
+  "{uefi}/Common/Mu/MsGraphicsPkg",
+  "{uefi}/Silicon/Qualcomm", "{uefi}/Silicon/Silicium",
+  "{uefi}/Silicium-ACPI", "{uefi}/Silicium-ACPI/Platforms/Lenovo",
+  "{uefi}/Silicium-ACPI/Silicon/Qualcomm",
+  # Board-named view of the published Qualcomm module set. tools/ci_firmware.py
+  # --ufs creates Binaries/tb710fu from the tracked Binaries/giulia tree before
+  # the build; the default gate never references it.
+  "{uefi}/Binaries/tb710fu",
+]
+
+[firmware.defines]
+# Integer model index used by the pinned canonical host builder; this board has one model.
+DEVICE_MODEL = "0"
+ENABLE_SECUREBOOT = "0"
+MEMORY_PROTECTION = "TRUE"
+SHIP_MODE = "FALSE"
+BUILDID_STRING = "tb710fu-clean-development"
+
+# [userdata] GPT geometry measured on the device in TWRP (sgdisk --print on
+# /dev/block/sda, 4096-byte logical sectors). userdata is partition 14, the
+# last one; the table has no free sectors. These numbers are the CAPACITY
+# ceiling userdata.build checks, not the size of the produced image.
+#   start 5105064, end 61390842 -> 56285779 sectors * 4096 = 214.71 GiB
+[userdata]
+first_lba = 5105064
+last_lba = 61390842
+lba_bytes = 4096
+
+# The ipados-27.0.1-24A446 profile provides [userdata] windows (OS, SystemOS)
+# and [payload.adt] root_match_volume_uuid. Geometry below is the 256 GB sample
+# CAPACITY ceiling from the macOS baseline; the real device is 8 GB RAM + 128 GB
+# UFS, so first_lba/last_lba MUST be re-read via 9008 check and never copied blind.
+# The platform seed is device-specific, supplied at build time via
+# --unique-chip-id / UNIXNU_UNIQUE_CHIP_ID, never committed.
+
+# Identity the ADT sidecar must carry. scripts/unixnu/devicetree.py emits
+# adt.root/chosen/product from the merged board config, and only emits
+# unique-chip-id + chip-id when payload.adt.chip_id is set -- a bare
+# --unique-chip-id raises KeyError('chip_id'). Without these two keys the
+# shipped kernel.macho.adt kept the hardware DTS root identity
+# (model='Qualcomm Technologies, Inc. Pineapple MTP'), had an empty /arm-io and
+# no /product, so the kernel matched no macOS platform expert. Regenerating the
+# same inputs with them yields a populated /product and /chosen with root-matching.
+# Under ipados-27.0.1-24A446 the profile supplies model='iPad17,3', target-type='J820',
+# compatible='J820AP', and [payload.adt] chip_id below must be 0x8142 (not Mac T6050).
+#   chip_id          -- iPad17,3 / J820 identity for iPadOS 27 (was 0x6050 for macOS)
+#   owned_memory_size -- the DarwinBoot window this board asks for. 5 GiB is the
+#                       largest contiguous System RAM run in the live TB710FU
+#                       device tree (0x8C0000000 + 0x140000000). The rest of
+#                       the 8 GiB is firmware-held, absent from the UEFI map,
+#                       or in the low bank this span cannot manage.
+#   owned_memory_excluded_ranges -- let DarwinBoot describe non-free pages inside
+#                       that window (a firmware allocation, an undescribed gap)
+#                       instead of requiring one 5 GiB free run.
+# Evidence: docs/MEMORY_MAP_8GB.md, scripts/check-tb710fu-memory-map.py
+[payload]
+# The FatFs volume DarwinBoot mounts from vendor_boot. The macOS baseline used 86 MiB.
+# iPadOS 27 must be RE-MEASURED from this clean build: the previous_project measured ~91.8 MiB
+# (kernel 33c16fac...) and needed 112 MiB, but that sha/size is a PRIOR measurement and is NOT
+# trusted here (user requested a fully clean rebuild). Keep 112 MiB as a conservative STARTING
+# value only; replace it with the new kernel's actual size + Data seed + trust + addon before
+# payload build, and confirm encoded ramdisk <= 96 MiB / vendor_boot budget.
+size_mib = 112  # PROVISIONAL: re-derive from clean kernel build, do not treat as final
+# iPadOS 27 (24A446) boot-args = verified TB710FU hardware layer (main fa3f7b0)
+# + official sheng iPadOS27 OS semantics. macOS-only args removed:
+#   apfs-boot-shim / fb-half / gpu-bundle-system / gpu-stock-dvfs / battery /
+#   acm_fastsim / vmm-hide / vm_compression_limit / kc-segment-release /
+#   timebase-hz / sched_preemption_disable_debug_mode / interrupt-masked-debug-mode
+# Added for iPadOS: appsync / offline-mobile-graphics / touch-hid / keyboard /
+#   fb-gpu / fb-bgra / usb / -v ; kern.maxvnodes 65536 -> 82944 (5 GiB window).
+kernel_args = [
+  "-v",
+  "serial=3",
+  "debug=0x14e",
+  "kt_fixed_zones=120",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+  "native-source-storage=1",
+  "native-ufs-root=1",
+  "tb710fu-cdc=1",
+  "tb710fu-root-partition=unixnu",
+  "smp=1",
+  "armcpu-spi-ipi=1",
+  "armcpu-self-ipi=1",
+  "data-persist=2",
+  "disable-watchdogd=1",
+  "aks=1",
+  "aks-sls=3",
+  "no-lc=1",
+  "kern.maxvnodes=82944",
+  "offline-mobile-graphics-load=1",
+  "offline-mobile-graphics-client=1",
+  "offline-legacy-gop=1",
+  "offline-legacy-validate=1",
+  "offline-legacy-transfer=1",
+  "offline-legacy-pm=1",
+  "offline-legacy-phase=4",
+  "offline-legacy-register=1",
+  "offline-legacy-cpu-present=1",
+  "tb710fu-gop=1",
+  "tb710fu-gop-settle=2000",
+  "tb710fu-gop-frame=1",
+  "vsync=120",
+  "vsync-fixed=1",
+  "fb-gpu=1",
+  "fb-bgra=1",
+  "fb-gamma=2",
+  "gpu-power=9",
+  "gpu-metal=1",
+  "gpu-addon=1",
+  "dpu-scanout=2",
+  "adsp=2",
+  "audio=4",
+  "tb710fu-cpufreq=4",
+  "tb710fu-touch=3",
+  "touch=4",
+  "touch-hid=1",
+  "buttons=1",
+  "tb710fu-keys=1",
+  "tb710fu-backlight=2",
+  "wifi=5",
+  "bt=4",
+  "usb=1",
+  "appsync=1",
+  "lite=1",
+  "diag=1",
+  "tum=g",
+  "log=1",
+]
+# Do not inject text-fixup0 for dyld_shared_cache_arm64e.03+0x5de1134 on 4 KiB XNU:
+# patching 1 of 4 pages inside a 16 KiB APFS decmpfs block triggers EAUTH (error 94)
+# hash mismatch and WindowServer SIGBUS whenever a sibling 4 KiB page faults later.
+# With sRGB product gamut + IOMFBCompressionSupport=0, WindowServer already presents 8-bit BGRA.
+
+[adt.product.string]
+# Kept from the verified baseline: declare sRGB so the 8-bit GOP scanout path is not
+# asked for wide-gamut framebuffers. Harmless under iPadOS iPad17,3 identity; verify
+# with SpringBoard at bring-up.
+artwork-display-gamut = "sRGB"
+ideal-screen-colorspace = "sRGB"
+
+[adt.product.u32]
+# TB710FU panel has no camera notch; clear the inherited cutout flag.
+partially-occluded-display = 0
+
+[payload.adt]
+# iPadOS 27 profile identity: iPad17,3 / J820AP / chip_id 33090 (0x8142), board_id 12.
+# macOS used chip_id=0x6050 (Mac17,11). Keep the CURRENT verified-main window verbatim:
+# fa3f7b0 board.toml = 0x180000000 (6 GiB) with 64 excluded/outside slots. The 12-07
+# report's "5 GiB / 0x140000000" refers to the older 1ec0f48; do NOT regress either
+# value to the failed 3 GiB experiment. Reconcile 5 vs 6 GiB at bring-up from DarwinBoot logs.
+chip_id = "0x8142"
+owned_memory_size = "0x180000000"
+owned_memory_excluded_ranges = 64
+owned_memory_outside_ranges = 64
+owned_memory_outside_reserved = ["0xa6100000:0xf00000", "0xd0000000:0x10000"]

@@ -10,35 +10,37 @@ description = "Lenovo TB710FU: iPadOS 27 (24A446) port on the verified macOS des
 example = false
 
 [components]
-include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
+include = ["ArmDTPlatform", "ArmCpu", "RamBlock", "XnuPrelink", "DarwinBoot"]
 
 [kernel]
 defconfig = "tb710fu_ipados27_defconfig"
 config_fragments = ["arch:configs/common.config", "os:configs/ipados.config"]
+# MINIMAL device layer for first iPadOS 27 OS-stack proof (user decision 2026-12-11):
+# only arch + os patches, closest to the official sheng path. The TB710FU device
+# core/gpu-abi patches were written against the macOS profile and conflict with
+# darwin26-syscalls.patch (vfs_syscalls.c); the full set is preserved in
+# board.toml.with-device-patches. Hardware archives are re-added ONE VARIABLE AT
+# A TIME after the pure OS stack is proven. Do not bulk-apply them again.
 patch_series = [
   "arch:patches/xnu/series",
+  # pre-os holds sheng-platform-power-context.patch, which defines XNU_SHENG_PMGR
+  # required by the zzz-boot-progress hunk at bsd_init.c:778. It is a platform
+  # power hook (not a macOS-only patch), so it is kept in the minimal OS stack.
   "device:patches/pre-os/series",
   "os:patches/xnu/series",
-  "device:patches/xnu/core/series",
-  "device:patches/xnu/gpu-abi/series",
 ]
+# Minimal archive set for the pure iPadOS 27 OS-stack proof (see patch_series note).
+# Kept: corecrypto, DT/CPU platform, libpthread, TB710FU source-storage (root mount
+# is mandatory), fileset reference (24A446 prelink). Deferred one-at-a-time:
+# armcpu/cdc/gop/a750/power/adsp/audio/input/wifi/bt — each needs its device patch.
 archives = [
   "build-corecrypto-14.py",
   "build-corecrypto-14.py --namespace",
   "component:ArmDTPlatform",
   "component:ArmCpu",
-  "build-tb710fu-armcpu.py",
   "build-libpthread-kernel.py",
-  "build-tb710fu-cdc-log.py",
-  "build-tb710fu-gop-display.py",
-  "build-tb710fu-a750.py",
-  "build-tb710fu-power.py",
-  "build-tb710fu-adsp.py",
-  "build-tb710fu-audio.py",
-  "build-tb710fu-input.py",
-  "build-tb710fu-wifi.py",
-  "build-tb710fu-bt.py",
   "build-tb710fu-source-storage-archive.py",
+  "component:RamBlock",
   "build-fileset-release-reference.py --lto",
 ]
 
