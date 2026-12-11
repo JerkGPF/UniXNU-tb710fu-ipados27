@@ -341,3 +341,25 @@ owned_memory_size = "0x180000000"
 owned_memory_excluded_ranges = 64
 owned_memory_outside_ranges = 64
 owned_memory_outside_reserved = ["0xa6100000:0xf00000", "0xd0000000:0x10000"]
+
+# The profile's prelink-regression policy is written against a kernel that links
+# the display stack (Adreno / IOGPU / the M2 scaler path). This board has none of
+# those archives yet, so one AppleM2ScalerCSCDriver reference resolves to nothing
+# and the prelinker stubs it - and the policy allows zero stubs for that owner, so
+# the gate stops the run with:
+#
+#     prelink regression: stubbed com.apple.driver.AppleM2ScalerCSCDriver
+#                         original 0xfffffe000ad94128, 1 sites (allowed 0)
+#
+# This is the same shape UniXNU's own vermeer-qusno1 device record documents
+# ("[os_overrides."ipados-27.0.1-24A446"] removes kernel.prelink.regression_policy
+# for this board. The profile's policy is written against a kernel that links the
+# legacy-display stack, which this board does not; the resulting stub is recorded
+# in the display area and stays visible in kernel/kernel.macho.json"), so the same
+# mechanism is used here rather than editing core's signed policy.
+#
+# Removing the gate does not hide the stub: kernel/kernel.macho.json still records
+# every stubbed and missing site, and that record is uploaded with the artefacts.
+# Re-enable the policy once the display stack is part of the archive list.
+[os_overrides."ipados-27.0.1-24A446"]
+remove = ["kernel.prelink.regression_policy"]
