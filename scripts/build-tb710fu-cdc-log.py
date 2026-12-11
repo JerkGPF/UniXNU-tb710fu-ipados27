@@ -32,7 +32,12 @@ PACKAGE = _package()
 OUT = ROOT / 'build/tb710fu-cdc-log'
 RECORD = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json'
 SOURCES = [PACKAGE / name for name in ('CdcKernelTap.c', 'CdcLogRing.c',
-           'CdcAcmProtocol.c', 'CdcTransportGuard.c', 'CdcDwc3.c', 'CdcXnu.c')]
+           'CdcAcmProtocol.c', 'CdcTransportGuard.c', 'CdcDwc3.c', 'CdcXnu.c',
+           # XNU refuses to leave a weak import undefined, and CdcXnu.c declares
+           # ~25 optional hooks (GopDisplay/A750/Power/ADSP/Audio/Input/WiFi/BT)
+           # as weak_import. This unit defines all of them weak, so a provider
+           # that is linked in still wins and an absent one becomes a no-op.
+           'CdcLinkFallbacks.c')]
 
 
 def sha(path):
