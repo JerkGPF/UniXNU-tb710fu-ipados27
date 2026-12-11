@@ -343,7 +343,9 @@ extern volatile uint32_t native_video_fw_errors __attribute__((weak_import));
 /* TB710FU: one declaration per line. build-sheng-source-storage.py's
  * weak_defaults() matches single-line `extern ... weak_import);` only; the
  * multi-line, multi-declarator form was skipped, so the kernel link (which
- * cannot leave weak imports undefined) failed on vt_paravirt_*/vt_host_*. */
+ * cannot leave weak imports undefined) failed on the vt_paravirt and
+ * vt_host counters. (Do not spell a glob-star next to a slash here: the
+ * sequence would close this comment early.) */
 extern volatile uint32_t vt_paravirt_stage __attribute__((weak_import));
 extern volatile uint32_t vt_paravirt_opens __attribute__((weak_import));
 extern volatile uint32_t vt_paravirt_messages __attribute__((weak_import));
