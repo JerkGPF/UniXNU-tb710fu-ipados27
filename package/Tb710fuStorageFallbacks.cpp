@@ -24,23 +24,21 @@ extern "C" bool ml_static_mfree_prepare(vm_offset_t, vm_size_t)
 	return false;
 }
 
-// kern_exec.c gets this from zzy-native-gpu-addon-mount.patch, which declares it
-// weak_import and skips the whole mount when the pointer is null:
+// NOT stubbed here: native_ram_block_gpu_addon.
 //
-//   extern int native_ram_block_gpu_addon(const uint8_t **, uint64_t *)
-//       __attribute__((weak_import));
-//   if (!native_ram_block_gpu_addon || !native_ram_block_gpu_addon(&addon, &bytes)) return;
+// zzy-native-gpu-addon-mount.patch declares it weak_import for kern_exec.c and
+// skips the mount when the pointer is null, which made it look like the provider
+// was the absent GPU addon archive. It is not: the RamBlock component defines it
+// (core drivers/RamBlock/NativeRamBlock.cpp:693) and RamBlock IS in this build's
+// archive list, so a stub here is a duplicate symbol - the link said exactly
+// that:
 //
-// The provider is the GPU addon archive; this build has none (ADRENO off), so the
-// import stays unbound and the prelinker stops at "Chained fixup imports are not
-// supported" before matching anything. Returning 0 is the caller's "no addon"
-// branch. Strong, not weak: a weak definition lands in the chained-fixup
-// import table, which the prelinker rejects.
-extern "C" int
-native_ram_block_gpu_addon(const uint8_t **data, uint64_t *bytes)
-{
-	(void)data;
-	(void)bytes;
-	return 0;
-}
+//   duplicate symbol '_native_ram_block_gpu_addon' in:
+//       libShengSourceStorage.a[...](Tb710fuStorageFallbacks.o)
+//       libShengSourceStorage.a[...](NativeRamBlock.late.o)
+//
+// General rule for this file: only stub what nothing else in the archive list
+// provides. A stub for a symbol that IS provided fails loudly at link time, and
+// a stub for one that is NOT provided is what keeps the link (and the
+// chained-fixup import table) clean.
 

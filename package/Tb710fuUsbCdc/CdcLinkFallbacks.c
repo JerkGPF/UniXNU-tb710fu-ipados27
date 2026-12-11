@@ -215,9 +215,23 @@ tb710fu_iris_inspect_smmu(uintptr_t base, void (*log)(const char *, ...))
 	(void)log;
 }
 
-/* ---- storage state published by the UFS stack ---- */
+/* ---- storage state published by the UFS stack ----
+ *
+ * NOT stubbed: native_ufs_dpu_state and native_ufs_dpu_smmu[24].
+ *
+ * NativeUfs.cpp:305-306 carries them as
+ *
+ *     extern "C" volatile uint32_t native_ufs_dpu_smmu[24];
+ *     extern "C" volatile uint32_t native_ufs_dpu_state;
+ *
+ * and it is easy to read those as declarations, so I stubbed both here. They
+ * are definitions: in C++ "extern \"C\"" is a linkage specification, not a
+ * storage class, so a bare `extern "C" T x;` at namespace scope defines x. The
+ * link proved it:
+ *
+ *     duplicate symbol '_native_ufs_dpu_state' in:
+ *         libTb710fuCdcLog.a[...](CdcLinkFallbacks.o)
+ *         libShengSourceStorage.a[...](NativeUfs.late.o)
+ *
+ * Rule for this file: stub only what no archive in the list defines. */
 
-/* NativeUfs.cpp declares both extern "C" and only ever writes/reads them; the
- * defining unit is not part of this build, so keep them at "no fault". */
-volatile uint32_t native_ufs_dpu_state = 0;
-volatile uint32_t native_ufs_dpu_smmu[24] = { 0 };

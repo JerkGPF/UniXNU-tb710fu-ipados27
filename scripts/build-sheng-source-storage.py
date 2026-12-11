@@ -293,6 +293,26 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                             if (directory / name).is_file()), None)
         if diag_header:
             inputs[str(diag_header)] = build.sha(diag_header)
+    # Fail here, not in the kernel link 20 minutes later, when two objects in
+    # this archive define the same global. Tb710fuStorageFallbacks.o stubbed
+    # native_ram_block_gpu_addon while NativeRamBlock.late.o already defined it
+    # (NativeRamBlock.cpp:693) - both land in this archive, and the kernel link
+    # reported "duplicate symbol" only after the full compile of everything.
+    owners = {}
+    for obj in objects:
+        names = subprocess.run(['xcrun', 'nm', '-gUj', str(obj)], text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+        for name in {line.strip() for line in names.splitlines() if line.strip()}:
+            owners.setdefault(name, []).append(obj.name)
+    clash = {name: objs for name, objs in owners.items() if len(objs) > 1}
+    if clash:
+        detail = '\n'.join(f'  {name}: {", ".join(sorted(objs))}'
+                           for name, objs in sorted(clash.items()))
+        raise SystemExit(
+            f'{len(clash)} symbol(s) defined twice inside this archive:\n{detail}\n'
+            'Drop the stub in package/Tb710fuStorageFallbacks.cpp - a stub is only '
+            'correct for a symbol nothing else in the archive list defines.')
+
     archive = out / 'libShengSourceStorage.a'
     archive.unlink(missing_ok=True)
     subprocess.run(['xcrun', 'ar', 'rcs', archive, *objects], check=True)

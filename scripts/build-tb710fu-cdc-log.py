@@ -147,6 +147,37 @@ def main():
             raise SystemExit(result.stdout[-5000:])
         target.check_object(output.read_bytes(), source.name)
         objects.append(output)
+
+    # Fail here, not 20 minutes later in the kernel link, if a fallback in
+    # CdcLinkFallbacks.c shadows a symbol another archive already defines. The
+    # kernel link does report duplicates, but it reports them after both full
+    # compiles, and a stub that is wrong for one archive is wrong for the
+    # RELEASE/LTO reference too. Compare against every archive already built in
+    # this tree (the storage archive is the one that keeps colliding).
+    def globals_of(paths):
+        out = subprocess.run(['xcrun', 'nm', '-gUj', *[str(p) for p in paths]],
+                             text=True, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL)
+        return {line.strip() for line in out.stdout.splitlines() if line.strip()}
+
+    mine = globals_of(objects)
+    owners = {}
+    for other in sorted(p for p in (ROOT / 'build').glob('*/*.a')
+                        if p.resolve() != archive.resolve()):
+        for name in globals_of([other]):
+            owners.setdefault(name, []).append(other)
+    clash = sorted(set(owners) & mine)
+    if clash:
+        detail = '\n'.join(
+            '  ' + name + '  also in ' +
+            ', '.join(str(p.relative_to(ROOT)) for p in owners[name])
+            for name in clash)
+        raise SystemExit(
+            f'{len(clash)} CDC fallback symbol(s) are already defined by another '
+            f'archive in this build:\n{detail}\n'
+            'Remove those definitions from CdcLinkFallbacks.c - a duplicate is a '
+            'link error, and stubbing a symbol that has a provider is never right.')
+
     archive.unlink(missing_ok=True)
     subprocess.run(['xcrun', 'ar', 'rcs', archive, *objects], check=True)
     report = {
