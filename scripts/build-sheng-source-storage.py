@@ -260,6 +260,13 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
         record = (bsd if source.name in bsd_sources else c) if source.suffix == '.c' else cpp
         output = out / (source.stem + '.o')
         command = build.compile_command(record, source, output, includes, flags)
+        # TB710FU: these objects are linked twice - into the DEVELOPMENT kernel and
+        # into the RELEASE/LTO comparison kernel that prelink reads. The XNU compile
+        # records carry -fsanitize=undefined..., but only the DEVELOPMENT link brings
+        # the minimal ubsan runtime; BootReset.o then failed the reference link on
+        # __ubsan_handle_add_overflow_minimal. Compile the storage units without
+        # sanitizer instrumentation so both links see the same symbols.
+        command = [token for token in command if 'sanitize' not in token]
         if source == base:
             command.append('-Wno-error')
         result = subprocess.run(command, cwd=record['directory'], text=True,
