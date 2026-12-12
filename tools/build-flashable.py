@@ -229,6 +229,19 @@ def main():
         die(f'payload is {payload.stat().st_size} B, expected {mib} MiB')
     say(f'payload {payload.stat().st_size / 2**20:.2f} MiB ({"LZMA kernel" if compressed else "raw kernel"})')
 
+    # The firmware's EnhancedFatDxe rejects a FAT32 volume below 65,525
+    # clusters; UniXNU then cannot mount the payload, finds no unixnu.toml and
+    # falls back to its built-in menu ("no boot entry found" on the device).
+    # This cost a full flash cycle on 2026-12-12 - make it an unconditional
+    # gate so an unmountable volume can never reach the flasher again.
+    sys.path.insert(0, str(HERE))
+    from check_payload_fat import geometry as _fat_geometry
+    _g = _fat_geometry(payload.read_bytes())
+    say(f'payload FAT: {_g["kind"]} {_g["clusters"]} clusters ({_g["cluster_bytes"]} B/cluster)')
+    if not _g["mountable"]:
+        die(f'payload volume is NOT mountable by board firmware: {_g["reason"]}. '
+            'Rebuild it as FAT16 (mkfs.fat -F16 -s 8) or a FAT32 with >=65525 clusters.')
+
     # ---- 2/3. vendor_boot: raw, then hash footer only -------------------
     vendor_raw = out / 'vendor_boot.raw.img'
     run([sys.executable, unixnu, 'vendor_boot', '-D', PROJECT, '--os', args.os,

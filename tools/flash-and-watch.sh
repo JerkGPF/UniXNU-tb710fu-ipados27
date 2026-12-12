@@ -95,8 +95,18 @@ for f in abl_a.bin vbmeta_a.bin vendor_boot_a.bin; do
 done
 [ -f "$HERE/.local/stock/abl_a.bin" ] || die "没有 abl_a 回滚镜像，写 abl 风险不可接受"
 
-EDL=$(command -v edl || echo "$HOME/.local/bin/edl")
+# Prefer the fixed bkerler/edl from repo/edl. The pip-installed edlclient 3.62
+# hangs forever in Sahara configure (bug: `tmp == b"" in rdata` is always False),
+# seen 2026-12-12. The wrapper runs repo/edl/edl.py with the python that has the
+# deps. Fall back to the pip edl only if the wrapper is absent.
+NEW_EDL="$HERE/../tb710fu-hyperos/tools/edl-new"
+if [ -x "$NEW_EDL" ]; then
+  EDL="$NEW_EDL"
+else
+  EDL=$(command -v edl || echo "$HOME/.local/bin/edl")
+fi
 [ -x "$EDL" ] || die "找不到 edl（pip 装 edlclient 后应在 ~/.local/bin/edl）"
+export EDL
 echo "   edl: $EDL"
 
 LOADER=$(find "$HERE/../tb710fu-hyperos/firmware" -name '*.melf' 2>/dev/null | head -1)
@@ -141,7 +151,9 @@ echo "   9008 已就绪"
 
 # ------------------------------------------------------- 3. validate (no write)
 say "3/5 对着真实 GPT 校验计划（不写入）"
-"$EDL" >/dev/null 2>&1 || true
+# NOTE: never call bare "$EDL" here - with no args edlclient drops into an
+# interactive shell and hangs forever (seen 2026-12-12, held the USB node open
+# and blocked the real validation). edl-flash-ipados.py opens the device itself.
 python3 "$HERE/tools/edl-flash-ipados.py" --plan "$PLAN" \
   --hyperos "$HERE/../tb710fu-hyperos" --dry-run || die "校验失败，未写入任何东西"
 

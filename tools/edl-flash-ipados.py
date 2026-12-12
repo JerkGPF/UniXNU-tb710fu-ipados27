@@ -222,7 +222,9 @@ def main() -> int:
         record = {}
         for item, p in resolved:
             name = item["partition"]
-            path = saved / f"{name}.img"
+            # Absolute path is required: sources.edl() runs edl with cwd=work/device,
+            # so a relative "logs/..." resolves there and edl cannot create the file.
+            path = (saved / f"{name}.img").resolve()
             if path.is_file():
                 print(f"  已存在，跳过读取 {name}: {path}")
             else:
