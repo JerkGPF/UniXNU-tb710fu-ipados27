@@ -53,8 +53,6 @@ patch_series = [
   # state/stack after the switch, and draw crash ESR/FAR/ELR. Looked up by
   # segment name; a kernel without the pair behaves as before.
   "device:patches/xnu/core/series-diag-only",
-  # Bring the CDC log transport up before PE_init_iokit so kprintf from the
-  # IOKit bring-up (where this port stalls) is readable over USB, not guessed.
   "device:patches/xnu/core/series-cdc-early",
 ]
 # Storage stack: sheng's iOS-ABI path. build-sheng-source-storage.py bundles
@@ -350,6 +348,37 @@ ideal-screen-colorspace = "sRGB"
 [adt.product.u32]
 # TB710FU panel has no camera notch; clear the inherited cutout flag.
 partially-occluded-display = 0
+
+# --- Parity with the software reference (UniXNU-sheng, board.toml [adt]) ---
+# sheng is an iPadOS 27.0.1-24A446 port that reaches SpringBoard with this block;
+# it was missing here, and each property below has a concrete kernel consumer.
+
+[adt.defaults.u32]
+# IOPMrootDomain reads this; without it the machine idles into a sleep it cannot
+# leave on this board (COM5 stops, backlight stays on, nothing wakes it).
+sleep-disabled = 1
+# No Apple PMGR / SEP nub exists on this board. Report a virtual platform so AMFI
+# and the platform-expert match do not wait for an ApplePMGRNub that will never
+# attach -- the reference states this explicitly.
+vmm-present = 1
+# XNU reads this before clipping to CONFIG_VNODES; keeps a desktop's vnode load
+# from tripping vnode jetsam.
+kern.maxvnodes = 32768
+
+[adt.chosen.u32]
+# SM8650 has no CTRR: kernel text stays writable by hardware and XNU must be told,
+# otherwise the prelink/lockdown path assumes iBoot protected it.
+kernel-ctrr-to-be-enabled = 0
+
+[adt.buttons.string]
+compatible = "buttons"
+device_type = "buttons"
+
+[adt.buttons.strings]
+button-names = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
+home-button-type = 2
 
 # iPadOS 27 userspace runtime. Minimal form: core's build-boot-runtime.py with the
 # 24A446 trust components and AppSync. sheng-specific audio/wifi/bt/firmware tools

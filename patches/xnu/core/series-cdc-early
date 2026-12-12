@@ -1,6 +1,6 @@
 # Start the device-owned CDC log transport at the head of
-# kernel_bootstrap_thread(), before PE_init_iokit(). The existing
-# 0007-tb710fu-cdc-start patch only starts it in bsd_init(), which is AFTER the
-# IOKit bring-up this port currently stalls in, so no kprintf from that region
-# was ever observable. Gated on tb710fu-cdc=1.
+# kernel_bootstrap_thread(), before PE_init_iokit(). 0007 only starts it in
+# bsd_init(), which is after the IOKit bring-up; without this every kprintf from
+# that region is unobservable because serial=3 is routed to the CDC transport.
+# Gated on tb710fu-cdc=1. This is what makes the first image self-diagnosing.
 0024-tb710fu-cdc-start-early.patch
