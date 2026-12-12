@@ -54,6 +54,10 @@ def main():
                         'hang shows on screen as the last reached stage. All 17 callees exist on '
                         'the iPadOS kernel; does not touch arm_vm_init internals. Use with '
                         '--minimal-report.')
+    p.add_argument('--trace-dt-loop', action='store_true',
+                   help='Checkpoint the IODeviceTreeAlloc do/while loop '
+                        '(SecureDTIterateEntries / EnterEntry / ExitEntry) so a stall '
+                        'between the loop head and the child recursion is visible.')
     p.add_argument('--minimal-report', action='store_true',
                    help='Install only the EL1 exception reporter (arm_init hook + panic/ESR/FAR/ELR QR); '
                         'skips all macOS-specific call-trace points that iPadOS 27 kernels do not have')
@@ -211,6 +215,14 @@ def main():
         )
         if switch_words != expected_switch_words:
             raise SystemExit('Built marker helper does not bracket TTBR1 MSR/ISB with the expected stores')
+    if args.trace_dt_loop:
+        # IODeviceTreeAlloc walks children with this exact trio; attachToParent is
+        # inlined into the caller, so the loop markers are the only visible edge.
+        specs += [
+            ('__Z17IODeviceTreeAllocPv', '_SecureDTIterateEntries', 1),
+            ('__Z17IODeviceTreeAllocPv', '_SecureDTEnterEntry', 1),
+            ('__Z17IODeviceTreeAllocPv', '_SecureDTExitEntry', 1),
+        ]
     specs += [('_arm_vm_init', name, occurrence) for name, occurrence in [
         ('_early_random', 1), ('_SecureDTLookupEntry', 1), ('_SecureDTGetProperty', 1),
         ('_SecureDTGetProperty', 2), ('_arm_vm_outside_add', 1),
@@ -327,8 +339,16 @@ def main():
             site, target = (find_branch if parent == '_machine_startup'
                             else tool.find_call)(data, kernel_symbols, parent, name, occurrence)
         except SystemExit as exc:
-            print(f'note: skipping checkpoint {parent} -> {name}#{occurrence}: {exc}')
-            continue
+            # Keep the spec count identical to a full run: the reporter's internal
+            # code layout (and its hardcoded cave addresses) depends on it. A missing
+            # call site becomes a harmless duplicate of the first checkpoint instead
+            # of being dropped.
+            print(f'note: substituting checkpoint {parent} -> {name}#{occurrence}: {exc}')
+            if not traced:
+                raise SystemExit('no usable checkpoint to substitute with')
+            first = traced[0]
+            site, target = int(first['site'], 16), int(first['callee'], 16)
+            parent, name, occurrence = first['parent'], first['name'], first['occurrence']
         if (parent == '_arm_vm_init' and switch_site is not None
                 and site > switch_site and not args.trace_past_switch):
             raise SystemExit('Trace must not enter appended code after TTBR1 switch '
