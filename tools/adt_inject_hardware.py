@@ -72,7 +72,8 @@ def main():
     ap.add_argument('--dtb', required=True, type=pathlib.Path)
     ap.add_argument('--framework', type=pathlib.Path, default=FRAMEWORK)
     ap.add_argument('--out', required=True, type=pathlib.Path)
-    ap.add_argument('--max-nodes', type=int, default=64,
+    ap.add_argument('--all', action='store_true', help='inject every translatable hardware node, not just the core whitelist')
+    ap.add_argument('--max-nodes', type=int, default=200,
                     help='safety cap on how many hardware nodes to inject')
     args = ap.parse_args()
 
@@ -102,15 +103,14 @@ def main():
     for e in entries:
         if added >= args.max_nodes:
             break
-        # Only real hardware IOKit needs early. Everything else (reserved-memory
-        # regions, qtb blobs, smp2p/glink) is noise and bloats the arm-io registry.
         name_l = e.name.lower()
-        if not any(k in name_l for k in ('timer', 'ufshc', 'kgsl', 'mdss', 'dpu',
-                                         'ssusb', 'usb', 'cpu-pmu', 'qfprom',
-                                         'interrupt-controller')):
-            continue
-        if any(k in name_l for k in ('region', 'qtb', 'glink', 'smp2p')):
-            continue
+        if not args.all:
+            if not any(k in name_l for k in ('timer', 'ufshc', 'kgsl', 'mdss', 'dpu',
+                                             'ssusb', 'usb', 'cpu-pmu', 'qfprom',
+                                             'interrupt-controller')):
+                continue
+            if any(k in name_l for k in ('region', 'qtb', 'glink', 'smp2p')):
+                continue
         if 'reg' not in e.properties:
             continue
         # Prefer nodes whose reg translates cleanly and stays above 16 MiB.
