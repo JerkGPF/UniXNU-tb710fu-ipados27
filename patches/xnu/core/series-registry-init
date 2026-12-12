@@ -3,3 +3,6 @@
 # prelink/fileset port, so attachToParent's WLOCK spins on an all-zero lock and
 # the boot hangs silently inside IODeviceTreeAlloc.
 0025-tb710fu-registry-init-before-iokit.patch
+# Step markers inside attachToParent so the entry probe can name the exact step
+# where the attach stalls (WLOCK, makeLink, or the per-entry recursive lock).
+0026-tb710fu-attach-step-markers.patch

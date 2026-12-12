@@ -1,0 +1,63 @@
+Subject: [PATCH] tb710fu add step markers inside IORegistryEntry::attachToParent
+
+Reason: attachToParent prints "enter" and never returns even after 0025 makes the
+global registry lock initialise explicitly, and every internal call (makeLink,
+getChildSetReference, IORecursiveLockLock, lck_rw_*) is inlined or missing from the
+symbol table, so the stall cannot be localised from outside.
+
+Four noinline functions with empty asm barriers are called at the four boundaries
+of the function: after the self-check, after taking gIORegistryLock, right after
+UNLOCK, and just before taking the per-entry recursive lock. The entry probe can
+hook each marker by symbol, so the last marker printed identifies the exact step.
+
+--- a/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 00:10:17.128123953 +0800
++++ b/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 00:10:17.465334032 +0800
+@@ -2067,6 +2067,16 @@
+ 	return ret;
+ }
+ 
++/*
++ * TB710FU: noinline step markers for attachToParent. Each has an empty asm
++ * barrier so the compiler cannot drop it, and each is its own symbol so the
++ * entry probe can hook them individually.
++ */
++void __attribute__((noinline)) tb710fu_attach_step1(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_attach_step2(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_attach_step3(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_attach_step4(void) { __asm__ volatile("" ::: "memory"); }
++
+ bool
+ IORegistryEntry::attachToParent( IORegistryEntry * parent,
+     const IORegistryPlane * plane )
+@@ -2080,6 +2090,7 @@
+ 		return false;
+ 	}
+ 
++	tb710fu_attach_step1();
+ 	WLOCK;
+ 
+ 	if (!reserved->fRegistryEntryID) {
+@@ -2087,6 +2098,7 @@
+ 		traceName = (0 != gIOKitTrace);
+ 	}
+ 
++	tb710fu_attach_step2();
+ 	ret = makeLink( parent, kParentSetIndex, plane );
+ 
+ 	if ((links = parent->getChildSetReference( plane ))) {
+@@ -2100,6 +2112,7 @@
+ 
+ 	UNLOCK;
+ 
++	tb710fu_attach_step3();
+ 	if (traceName) {
+ 		uint64_t str_id = 0;
+ 		uint64_t __unused regID = getRegistryEntryID();
+@@ -2112,6 +2125,7 @@
+ 		    0);
+ 	}
+ 
++	tb710fu_attach_step4();
+ 	PLOCK;
+ 
+ 	// Mark any collections in the property list as immutable
