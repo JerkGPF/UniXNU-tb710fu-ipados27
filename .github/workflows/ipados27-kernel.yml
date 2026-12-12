@@ -132,9 +132,12 @@ jobs:
           kept = [line for line in text.splitlines()
                   if not line.startswith(('CONFIG_XNU_OWNER_DATA_MOUNT',
                                           'CONFIG_XNU_OWNER_DATA_VOLUME_UUID'))]
-          assert len(kept) != len(text.splitlines()), 'first-light: nothing to strip'
+          # Idempotent: the defconfig may already be first-light (no DATA_MOUNT),
+          # e.g. after a previous first-light run committed its cleaned state.
+          # Asserting a strip happened breaks every later first-light rebuild.
+          removed = len(text.splitlines()) - len(kept)
           path.write_text('\n'.join(kept) + '\n')
-          print('first-light: dropped OWNER_DATA_MOUNT and its bound UUID')
+          print(f'first-light: dropped {removed} OWNER_DATA_MOUNT/UUID line(s) (0 = already clean)')
           EOF
           else
             echo "shipping variant: keeping CONFIG_XNU_OWNER_DATA_MOUNT"
