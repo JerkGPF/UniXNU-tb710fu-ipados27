@@ -62,7 +62,18 @@ STOCK = PROJECT / '.local' / 'stock'
 
 PARTITION_BYTES = 100663296            # boot and vendor_boot, 24576 x 4096
 VBMETA_PARTITION_BYTES = 65536         # vbmeta_a, 16 x 4096
-PAYLOAD_MIB = 86
+
+
+def payload_mib():
+    """The FAT size the payload step will use: board.toml [payload] size_mib.
+
+    It was hardcoded to 86 (the macOS baseline's number). The real value is a
+    property of this board's board.toml, and for the first-light image it has to
+    be 94 because the prelinked kernel alone is 91.48 MiB.
+    """
+    import tomllib
+    board = tomllib.loads((PROJECT / 'board.toml').read_text())
+    return int(board['payload']['size_mib'])
 ABL_BYTES = 1 << 20
 TESTKEY_SHA1 = '2597c218aae470a130f61162feaae70afd97f011'
 
@@ -124,6 +135,9 @@ def main():
                     default=DEFAULT_PREVIOUS / 'work/out/ipados27-g5-v28/boot.img',
                     help='testkey-signed boot image (UEFI/DarwinBoot) to flash')
     ap.add_argument('--abl', type=Path, default=DEFAULT_PREVIOUS / 'work/abl/abl.img')
+    ap.add_argument('--payload', type=Path,
+                    help='use this FAT volume instead of running `unixnu payload` '
+                         '(e.g. one rebuilt by tools/repack-payload.py at a size that fits)')
     ap.add_argument('--compress', choices=('auto', 'never', 'always'), default='auto',
                     help='LZMA the kernel when the payload does not fit (auto), never, or always')
     ap.add_argument('--core', type=Path, default=DEFAULT_CORE)
@@ -174,15 +188,24 @@ def main():
     if args.ipsw:
         base += ['--ipsw', args.ipsw.expanduser().resolve()]
 
+    mib = payload_mib()
     packer = [sys.executable, HERE / 'pack-payload-lzma.py', '--work', work,
-              '--size-mib', str(PAYLOAD_MIB), '--label', 'UNIXNU']
+              '--size-mib', str(mib), '--label', 'UNIXNU']
 
     compressed = False
-    if args.compress == 'always':
+    if args.payload:
+        given = args.payload.expanduser().resolve()
+        if not given.is_file():
+            die(f'payload not found: {given}')
+        work.mkdir(parents=True, exist_ok=True)
+        payload.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(given, payload)
+        say(f'payload supplied: {given} ({given.stat().st_size / 2**20:.2f} MiB)')
+    elif args.compress == 'always':
         run(base, cwd=args.core)
         run(packer, cwd=PROJECT)
         compressed = True
-    else:
+    elif args.compress != 'always':
         attempt = subprocess.run([str(c) for c in base], cwd=str(args.core),
                                  capture_output=True, text=True)
         if attempt.returncode == 0:
@@ -198,8 +221,12 @@ def main():
 
     if not payload.is_file():
         die(f'unixnu payload did not produce {payload}')
-    if payload.stat().st_size != PAYLOAD_MIB * 2**20:
-        die(f'payload is {payload.stat().st_size} B, expected {PAYLOAD_MIB} MiB')
+    if args.payload:
+        # A supplied volume is sized by whoever built it; vendor_boot below is
+        # the authoritative fit check against the 96 MiB partition.
+        say(f'payload {payload.stat().st_size / 2**20:.2f} MiB (supplied)')
+    elif payload.stat().st_size != mib * 2**20:
+        die(f'payload is {payload.stat().st_size} B, expected {mib} MiB')
     say(f'payload {payload.stat().st_size / 2**20:.2f} MiB ({"LZMA kernel" if compressed else "raw kernel"})')
 
     # ---- 2/3. vendor_boot: raw, then hash footer only -------------------

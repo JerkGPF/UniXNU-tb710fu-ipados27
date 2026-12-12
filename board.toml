@@ -202,6 +202,12 @@ lba_bytes = 4096
 #                       that window (a firmware allocation, an undescribed gap)
 #                       instead of requiring one 5 GiB free run.
 # Evidence: docs/MEMORY_MAP_8GB.md, scripts/check-tb710fu-memory-map.py
+# The ADT generator reads this tree: /memory windows, /reserved-memory, and the
+# root compatible/model. dts/hardware.dts is the firmware FDT extracted from the
+# boot image this board actually ran (see the header of that file).
+[device_tree]
+source = "dts/hardware.dts"
+
 [payload]
 # MEASURED, 2026-12-12: the prelinked DEVELOPMENT kernel is 91.48 MiB. The
 # payload also carries the Data seed (~22 MiB), the StaticTrustCache (~0.4 MiB),
@@ -233,14 +239,17 @@ lba_bytes = 4096
 #
 # Budget at 86 MiB: LZMA kernel ~22.5 + iPadOS Data seed ~21.8 + TrustCache
 # ~0.45 + GPU addon (only if staged) 27.7 -> ~72.5 MiB, inside the volume.
-size_mib = 176
+size_mib = 94
 # The root-policy bundle produced by build-sheng-source-storage.py from
 # scripts/policies/ipados-27.0.1-24A446. `unixnu payload` copies it into the
 # volume as Payloads/kernel.macho.vroot, which is what VerifiedRoot reads to
 # decide whether a volume may be mounted. Without it the payload is staged
 # without the bundle, and the kernel cannot authorise the root mount at all -
 # sheng's board.toml carries the same line, which is how this one was missed.
-root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
+# FIRST-LIGHT: the bundle is produced by the storage archive during the kernel
+# build (CI). This diagnostic payload panics before any mount, so it does
+# not need kernel.macho.vroot; restore this line for a real boot.
+# root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
 # iPadOS 27 (24A446) boot-args = verified TB710FU hardware layer (main fa3f7b0)
 # + official sheng iPadOS27 OS semantics. macOS-only args removed:
 #   apfs-boot-shim / fb-half / gpu-bundle-system / gpu-stock-dvfs / battery /
@@ -256,7 +265,6 @@ kernel_args = [
   "-no_slto_panic",
   "use_contiguous_hint=0",
   "native-source-storage=1",
-  "native-ufs-root=1",
   "tb710fu-cdc=1",
   "smp=1",
   "armcpu-spi-ipi=1",
@@ -305,7 +313,14 @@ kernel_args = [
   "diag=1",
   "tum=g",
   "log=1",
+  "native-ufs-probe=10",
 ]
+
+# FIRST-LIGHT: native-ufs-probe=10 is the read-only root check - the driver
+# starts, reads LUN0 GPT, finds "userdata", reads its first block and then
+# panics with the layout. That needs neither PMGR (which native-ufs-root
+# requires via pmgr=2 + _sheng_pmgr_run, absent from this tree) nor a Data
+# seed. It proves the kernel runs and UFS handshakes on real hardware.
 # Do not inject text-fixup0 for dyld_shared_cache_arm64e.03+0x5de1134 on 4 KiB XNU:
 # patching 1 of 4 pages inside a 16 KiB APFS decmpfs block triggers EAUTH (error 94)
 # hash mismatch and WindowServer SIGBUS whenever a sibling 4 KiB page faults later.
@@ -329,6 +344,9 @@ partially-occluded-display = 0
 # data_gib: TB710FU is 128 GB (~95.5 GiB /data). 64 GiB is the conservative window
 # that also fits 8+128 SKUs; the real geometry is re-read via 9008 before writing.
 [payload.runtime]
+# FIRST-LIGHT: disabled so the payload can be built without a Data seed.
+# build-boot-runtime.py needs hdiutil + a decrypted IPSW OS mount (macOS+root).
+enabled = false
 tool = "scripts/build-boot-runtime.py"
 target = "ios27"
 build = "24A446"
