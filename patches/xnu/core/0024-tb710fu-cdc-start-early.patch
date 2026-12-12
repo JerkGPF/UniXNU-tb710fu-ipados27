@@ -1,0 +1,46 @@
+Subject: [PATCH] tb710fu start the CDC log transport before PE_init_iokit
+
+Reason: this port currently stops inside IOKit's IODeviceTreeAlloc, which runs
+in kernel_bootstrap_thread(). The existing cdc-start patch only calls
+tb710fu_cdc_start() in bsd_init(), i.e. AFTER the stall, so none of the kprintf()
+from the IOKit bring-up ever reaches the host: the framebuffer is the only
+output and it cannot carry a log. Starting the transport at the head of
+kernel_bootstrap_thread() makes every kprintf() from PE_init_iokit onwards
+observable over USB CDC (COM5) instead of being guessed at from coloured bars.
+
+The transport is device-owned and independent of IOKit: it validates live
+hardware state and is gated on tb710fu-cdc=1, so a boot without that argument
+performs one flag test and starts nothing.
+
+Scheduler state: kernel_bootstrap_thread() runs after load_context(), and
+sched_startup() is called a few lines below this insertion point. Bringing the
+worker up before that call only allocates and queues it; its driving thread
+does not run until the scheduler is started, which is exactly the existing
+bsd_init() behaviour moved earlier.
+
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -706,8 +706,22 @@
+ static void
+ kernel_bootstrap_thread(void)
+ {
+ 	processor_t processor = current_processor();
+ 
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	/*
++	 * TB710FU: bring the independent CDC log transport up before
++	 * PE_init_iokit(), because the IOKit bring-up is where this port
++	 * currently stalls and there is no other console. The worker only
++	 * allocates and queues here; it runs once sched_startup() below starts
++	 * the scheduler.
++	 */
++	extern void tb710fu_cdc_start(void);
++	boot_progress_stage("tb710fu CDC start");
++	tb710fu_cdc_start();
++	boot_progress_stage("tb710fu CDC started");
++#endif
++
+ #if HAS_UPSI_FAILURE_INJECTION
+ 	check_for_failure_injection(XNU_STAGE_SCHEDULER_START);
+ #endif

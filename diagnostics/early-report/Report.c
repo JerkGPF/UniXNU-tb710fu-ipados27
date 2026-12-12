@@ -526,7 +526,12 @@ VOID diag_live_text(TB_REPORT *s,CONST CHAR8 *message){
     CONST CHAR8 *args=(CONST CHAR8*)(UINTN)(s->BootArgsPa-s->PhysicalBase+s->VirtualBase+0x6c);
     diag_export_mode=diag_export_option(args);
   }
-  BOOLEAN qr=diag_last_stage>=47&&diag_last_stage<=89;
+  /* User request 2026-12-12: drop the QR entirely. A hang is not an
+   * exception, so no fault QR can ever be drawn; the only useful signal is
+   * the last reached trace message. With qr=FALSE the function draws that
+   * one line and returns before any QR replay/encoding work. */
+  BOOLEAN qr=FALSE;
+  (void)qr;
   UINTN scale=s->Height>128?(s->Height-128)/121:0;
   UINTN horizontal=s->Width>32?(s->Width-32)/121:0;
   if(scale>horizontal)scale=horizontal;

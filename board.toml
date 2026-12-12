@@ -53,6 +53,9 @@ patch_series = [
   # state/stack after the switch, and draw crash ESR/FAR/ELR. Looked up by
   # segment name; a kernel without the pair behaves as before.
   "device:patches/xnu/core/series-diag-only",
+  # Bring the CDC log transport up before PE_init_iokit so kprintf from the
+  # IOKit bring-up (where this port stalls) is readable over USB, not guessed.
+  "device:patches/xnu/core/series-cdc-early",
 ]
 # Storage stack: sheng's iOS-ABI path. build-sheng-source-storage.py bundles
 # ShengUfs + RamBlock + VerifiedRoot sources and needs the shipped signed policy

@@ -31,6 +31,29 @@ def main():
     p.add_argument('--framework', type=Path, required=True)
     p.add_argument('--qr-source', type=Path, required=True)
     p.add_argument('--output-dir', type=Path, required=True)
+    p.add_argument('--trace-iokit', action='store_true',
+                   help='Trace inside PE_init_iokit: InitIOKit milestones and ConfigureIOKit.')
+    p.add_argument('--trace-thread', action='store_true',
+                   help='Trace milestones inside kernel_bootstrap_thread up to bsd_init, '
+                        'including machine_lockdown (the reference repo PRELINKTEXT stop).')
+    p.add_argument('--hook-symbol', action='append', default=[], metavar='SYMBOL',
+                   help='Patch this function entry (PACIBSP) to draw "XNU enter: <sym>" then '
+                        'replay PACIBSP and jump to entry+4. Repeatable. Use to bisect past '
+                        'load_context (e.g. _kernel_bootstrap_thread, _bsd_init).')
+    p.add_argument('--trace-bootstrap', action='store_true',
+                   help='Trace milestones inside kernel_bootstrap up to kernel_thread_create '
+                        'and load_context, which switch to the thread that runs bsd_init '
+                        'and starts the CDC worker.')
+    p.add_argument('--trace-machine-startup', action='store_true',
+                   help='Continue the trace inside machine_startup: machine_conf, then the '
+                        'kernel_bootstrap tail transfer where the secondary-CPU bring-up and '
+                        'bsd_init dispatch happen. Reveals a hang past machine_startup entry.')
+    p.add_argument('--trace-arm-init', action='store_true',
+                   help='Trace the arm_init pre-scheduler call sequence (serial_init, '
+                        'kernel_startup_initialize_upto, PE_create_console, ... machine_startup) so a '
+                        'hang shows on screen as the last reached stage. All 17 callees exist on '
+                        'the iPadOS kernel; does not touch arm_vm_init internals. Use with '
+                        '--minimal-report.')
     p.add_argument('--minimal-report', action='store_true',
                    help='Install only the EL1 exception reporter (arm_init hook + panic/ESR/FAR/ELR QR); '
                         'skips all macOS-specific call-trace points that iPadOS 27 kernels do not have')
@@ -70,6 +93,7 @@ def main():
     # kernel is deliberate and never accidental. Every hook point is re-verified
     # below regardless of which input is used.
     allowed = {
+        '02ba2ffb587f52b4dcaee5430c1ac878cad924778118db5ca81f17942b06293a',  # ci diag base
         # iPadOS 27 first-light diagnostic base (run 48929486038): core patches
         # + gpu-abi/0004 + 0006 diag-segment RX mapping. Injected 2026-12-12.
         'df7fd257b0dc037e97557be17c6e0ac560377f4039066ab21f1f9dc1f59df80a',
@@ -139,6 +163,24 @@ def main():
         raise SystemExit('arm_init PACIBSP guard failed')
     # Record the VM call identity without stopping normal execution.
     kernel_symbols = symbols(args.kernel)
+    # find_branch: like tool.find_call but accepts both `bl` (call) and `b`
+    # (tail transfer). machine_startup reaches kernel_bootstrap with `b`, which
+    # tool.find_call does not see. Returns (site, target).
+    def find_branch(data, symbols, function, name, occurrence):
+        low, high = tool.function_range(symbols, function)
+        hits = []
+        for va in range(low, high, 4):
+            word = struct.unpack_from('<I', data, tool.file_offset(va))[0]
+            op = word >> 26
+            if op in (0b100101, 0b000101):
+                delta = word & 0x3FFFFFF
+                delta -= (1 << 26) if delta & (1 << 25) else 0
+                target = va + delta * 4
+                if symbols.get(target) == name:
+                    hits.append((va, target))
+        if len(hits) < occurrence:
+            raise SystemExit(f'{function} has {len(hits)} branch(es) to {name}, not {occurrence}')
+        return hits[occurrence - 1]
     call, callee = tool.find_call(data, kernel_symbols, '_arm_init', '_arm_vm_init', 1)
     original_call = struct.unpack_from('<I', data, tool.file_offset(call))[0]
     if original_call >> 26 != 0b100101:
@@ -212,11 +254,64 @@ def main():
         # QR on fault); drop every call-trace point so the build does not
         # depend on the macOS profile's exact call graph.
         specs = []
+    if args.trace_arm_init:
+        # A hang is not an exception, so no QR is drawn; instead trace the
+        # arm_init pre-scheduler call sequence so the last reached stage shows
+        # on screen. All 17 callees exist on the iPadOS kernel (verified).
+        specs += [('_arm_init', name, occurrence) for name, occurrence in (
+            ('_PE_consistent_debug_inherit', 1), ('_serial_init', 1),
+            ('_kernel_startup_initialize_upto', 1), ('_PE_create_console', 1),
+            ('_PE_init_printf', 1), ('_cpu_machine_idle_init', 1),
+            ('_PE_init_platform', 2), ('_pe_arm_debug_init_early', 1),
+            ('_ml_map_cpu_pio', 1), ('_cpu_timebase_init', 1),
+            ('_kptimer_curcpu_up', 1), ('_PE_init_cpu', 1),
+            ('_apt_msg_init', 1), ('_apt_msg_init_cpu', 1),
+            ('_fiq_context_init', 1), ('_early_random', 1),
+            ('_machine_startup', 1),
+        )]
+    if args.trace_machine_startup:
+        # Past machine_startup entry: machine_conf, then the kernel_bootstrap
+        # tail transfer (secondary-CPU bring-up + bsd_init dispatch). Uses
+        # find_branch so the `b _kernel_bootstrap` is visible.
+        specs += [('_machine_startup', '_machine_conf', 1),
+                  ('_machine_startup', '_kernel_bootstrap', 1)]
+    if args.trace_bootstrap:
+        # Milestones inside kernel_bootstrap, which ends by creating the
+        # bootstrap thread (kernel_thread_create) and switching to it
+        # (load_context); that thread runs bsd_init and starts the CDC worker.
+        # A hang in any of these shows as the last reached stage.
+        specs += [('_kernel_bootstrap', name, 1) for name in (
+            '_vm_mem_bootstrap', '_console_init', '_machine_init',
+            '_thread_machine_init_template', '_task_init', '_thread_init',
+            '_exception_init', '_kernel_thread_create', '_load_context')]
+    if args.trace_thread:
+        # Milestones inside kernel_bootstrap_thread, the thread load_context
+        # switches to. It ends by calling bsd_init (where the CDC worker starts).
+        # machine_lockdown is the reference repo's recorded PRELINKTEXT stop.
+        specs += [('_kernel_bootstrap_thread', name, 1) for name in (
+            '_PE_init_iokit', '_initialize_screen', '_vm_commpage_init',
+            '_OSKextRemoveKextBootstrap',
+            '_machine_lockdown', '_kernel_do_post', '_PE_lockdown_iokit',
+            '_vm_set_restrictions', '_kperf_init_early', '_bsd_init')]
+    if args.trace_iokit:
+        # Inside PE_init_iokit: the IOKit bring-up that ends the function.
+        # configureDefaults reads the ADT /defaults node, which this ADT carries
+        # only as a bare name.
+        specs += [('_PE_init_iokit', name, 1) for name in (
+            '_PE_init_printf', '_InitIOKit', '_ConfigureIOKit')]
+        specs += [('_InitIOKit', name, 1) for name in (
+            '_IOLibInit', '_OSlibkernInit', '__Z20IOMachPortInitializev',
+            '__ZN8OSSymbol17withCStringNoCopyEPKc',
+            '__ZN5OSSet11withObjectsEPPK8OSObjectjj',
+            '__Z23interruptAccountingInitv',
+            '__ZN22IOPlatformExpertDevicenwEm',
+            '__ZN22IOPlatformExpertDeviceC1Ev')]
     traced = []
     trace_source = '.section .text.calltrace,"ax"\n'
     definitions = []
     for index, (parent, name, occurrence) in enumerate(specs):
-        site, target = tool.find_call(data, kernel_symbols, parent, name, occurrence)
+        site, target = (find_branch if parent == '_machine_startup'
+                        else tool.find_call)(data, kernel_symbols, parent, name, occurrence)
         if parent == '_arm_vm_init' and site > switch_site and not args.trace_past_switch:
             raise SystemExit('Trace must not enter appended code after TTBR1 switch '
                              '(pass --trace-past-switch only with the 0006 segment mapping)')
@@ -229,7 +324,7 @@ def main():
         # in this set, so it goes through `bl`, the wrapper regains control and
         # writes stage 49. Listing it while it was treated as a tail is why stage
         # 49 never appeared on the device.
-        tail = name in ('_arm_vm_init', '_set_mmu_ttb_alternate', '_machine_startup')
+        tail = name in ('_arm_vm_init', '_set_mmu_ttb_alternate', '_machine_startup', '_kernel_bootstrap')
         handoff_before = name == '_set_mmu_ttb_alternate'
         handoff_after = name == '_set_mmu_ttb_alternate_probed'
         label, symbol, resume = 'diag_trace_' + str(index), 'diag_original_' + str(index), 'diag_return_' + str(index)
@@ -275,6 +370,31 @@ def main():
                        'restore_kernel_VBAR': handoff_before or handoff_after,
                        'kernel_VBAR_handoff': ('before-call' if handoff_before else
                                                'after-return-report' if handoff_after else None)})
+    # Entry hooks: patch a function's first instruction (PACIBSP) to a stub
+    # that draws "XNU enter: <sym>", replays PACIBSP, then jumps to entry+4.
+    # Used to bisect past load_context where the call-trace cannot go.
+    hook_sites = []
+    for hi, hname in enumerate(args.hook_symbol):
+        if hname not in kernel_symbols.values():
+            raise SystemExit(f'hook symbol not found: {hname}')
+        hva = next(address for address, name in kernel_symbols.items() if name == hname)
+        hword = struct.unpack_from('<I', original, tool.file_offset(hva))[0]
+        if hword not in (0xd503237f, 0xd503245f):
+            raise SystemExit(f'hook target {hname} does not start with PACIBSP/PACIASP ({hword:#010x})')
+        hlabel, hresume = 'diag_hook_' + str(hi), 'diag_hook_resume_' + str(hi)
+        hstage = 200 + hi
+        trace_source += (
+            '.global ' + hlabel + '\n.hidden ' + hresume + '\n' + hlabel + ':\n' +
+            '  adrp x16,diag_last_stage\n  add x16,x16,:lo12:diag_last_stage\n' +
+            '  mov x17,#' + str(hstage) + '\n  str x17,[x16]\n' +
+            '  stp x17,x30,[sp,#-16]!\n  adr x17,' + hlabel + '_text\n  bl diag_live_call\n' +
+            '  ldp x17,x30,[sp],#16\n' +
+            '  .inst ' + hex(hword) + '\n' +   # replay the original PAC op exactly
+            '  adrp x16,' + hresume + '\n  add x16,x16,:lo12:' + hresume + '\n  br x16\n' +
+            hlabel + '_text:\n  .asciz "XNU enter: ' + hname[1:] + '"\n.balign 4\n')
+        definitions += ['--defsym=' + hresume + '=' + hex(hva + 4)]
+        hook_sites.append((hva, hlabel, hname))
+
     switch_helper_target = next(address for address, name in kernel_symbols.items()
                                 if name == switch_target)
     definitions += [
@@ -385,6 +505,9 @@ def main():
         data[at:at + len(replacement)] = replacement
 
     patch_bytes(tool.file_offset(arm), struct.pack('<I', tool.branch(arm, table['diag_init'])), 'arm_init')
+    for hva, hlabel, hname in hook_sites:
+        patch_bytes(tool.file_offset(hva), struct.pack('<I', tool.branch(hva, table[hlabel])),
+                    'entry_hook:' + hname)
     # Synchronous EL1 faults enter our own VBAR table installed at arm_init.
     panic = names['_panic']
     panic_word = struct.unpack_from('<I', original, tool.file_offset(panic))[0]
