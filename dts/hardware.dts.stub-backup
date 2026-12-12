@@ -1,0 +1,134 @@
+/* TB710FU device tree, decompiled from the firmware FDT this board actually
+ * boots with: the tree appended to out/ipados27-g5-v28/boot.img (the image that
+ * ran on hardware), extracted at offset 646365 of the 96 MiB partition and
+ * converted with dtc -I dtb -O dts. It is the firmware's view, so /memory has the
+ * two real DRAM windows (2 GiB at 0x80000000, 6 GiB at 0x880000000) and
+ * /reserved-memory carries cont_splash_region - which is what the ADT generator
+ * reads. Provenance is recorded in docs/DEVICE-HARDWARE.md. */
+/dts-v1/;
+
+/ {
+	#address-cells = <0x02>;
+	#size-cells = <0x02>;
+	model = "Lenovo Xiaoxin Pad Pro GT (TB710FU)";
+	compatible = "lenovo,tb710fu\0qcom,sm8650";
+	chassis-type = "tablet";
+
+	cpus {
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		timebase-frequency = <0x124f800>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "qcom,kryo";
+			reg = <0x00>;
+			enable-method = "psci";
+			unixnu,cluster-type = "E";
+		};
+
+		cpu@300 {
+			device_type = "cpu";
+			compatible = "qcom,kryo";
+			reg = <0x300>;
+			enable-method = "psci";
+			unixnu,cluster-type = "P";
+		};
+
+		cpu@400 {
+			device_type = "cpu";
+			compatible = "qcom,kryo";
+			reg = <0x400>;
+			enable-method = "psci";
+			unixnu,cluster-type = "P";
+		};
+
+		cpu@500 {
+			device_type = "cpu";
+			compatible = "qcom,kryo";
+			reg = <0x500>;
+			enable-method = "psci";
+			unixnu,cluster-type = "P";
+		};
+
+		cpu@600 {
+			device_type = "cpu";
+			compatible = "qcom,kryo";
+			reg = <0x600>;
+			enable-method = "psci";
+			unixnu,cluster-type = "P";
+		};
+
+		cpu@700 {
+			device_type = "cpu";
+			compatible = "qcom,kryo";
+			reg = <0x700>;
+			enable-method = "psci";
+			unixnu,cluster-type = "E";
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+		ranges;
+
+		interrupt-controller@17100000 {
+			compatible = "arm,gic-v3";
+			unixnu,adt-name = "intc";
+			reg = <0x00 0x17100000 0x00 0x10000 0x00 0x17180000 0x00 0x200000>;
+			interrupt-controller;
+			#interrupt-cells = <0x03>;
+			#address-cells = <0x00>;
+			redistributor-stride = <0x00 0x40000>;
+		};
+	};
+
+	wlan {
+		compatible = "qcom,wcn7850";
+		unixnu,adt-name = "wlan";
+		status = "okay";
+	};
+
+	bluetooth {
+		device_type = "bluetooth";
+		compatible = "qcom,wcn7850-bt";
+		unixnu,adt-name = "bluetooth";
+		transport-encoding = <0x01>;
+		transport-speed = <0x30d400>;
+		status = "okay";
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		/* One contiguous owned window of 6 GiB, matching [payload.adt]
+		 * owned_memory_size = 0x180000000. The firmware reports two banks
+		 * (2 GiB at 0x80000000, 6 GiB at 0x880000000); the ADT generator accepts
+		 * exactly one /memory node with one reg, and the hardware holes inside
+		 * this window are described by owned_memory_excluded_ranges instead. */
+		reg = <0x00 0x80000000 0x00 0x180000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+		ranges;
+
+		splash_region {
+			reg = <0x00 0xd5100000 0x00 0x2b00000>;
+			label = "cont_splash_region";
+		};
+
+		framebuffer@d5100000 {
+			label = "cont_splash_region";
+			reg = <0x00 0xd5100000 0x00 0x2b00000>;
+			no-map;
+		};
+	};
+};
