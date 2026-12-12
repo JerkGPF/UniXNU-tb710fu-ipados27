@@ -40,3 +40,7 @@
 0020-tb710fu-memorystatus-clean-warn.patch
 0021-tb710fu-adhoc-library-validation.patch
 0022-tb710fu-audio-hal-mount.patch
+# 2026-12-12: map __KDIAG code RX / __KDATRW RW-NX before the TTBR1 switch so an
+# injected early-reporter stays reachable after it. Without this pair the reporter
+# must stop at _set_mmu_ttb_alternate and can never observe IOKit.
+0023-tb710fu-diag-segment-rx.patch

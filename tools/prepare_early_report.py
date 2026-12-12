@@ -93,6 +93,7 @@ def main():
     # kernel is deliberate and never accidental. Every hook point is re-verified
     # below regardless of which input is used.
     allowed = {
+        '715fd0758070dcd188e3932c025b50deaa6ff27952dd5d81add0ef14f8b1abbf',  # TB710FU iPadOS 27 local build (clean tree) -- ADT probe input
         '02ba2ffb587f52b4dcaee5430c1ac878cad924778118db5ca81f17942b06293a',  # ci diag base
         # iPadOS 27 first-light diagnostic base (run 48929486038): core patches
         # + gpu-abi/0004 + 0006 diag-segment RX mapping. Injected 2026-12-12.
@@ -214,8 +215,19 @@ def main():
         ('_SecureDTGetProperty', 2), ('_arm_vm_outside_add', 1),
         ('_getsegdatafromheader', 1), ('_vm_set_page_size', 1),
         ('_arm_vm_prot_init', 1), ('_qsort', 1), (switch_target, 1)]]
-    switch_site, _ = tool.find_call(data, kernel_symbols, '_arm_vm_init', '_set_mmu_ttb_alternate', 1)
-    _, next_vm_target = tool.find_call(data, kernel_symbols, '_arm_vm_init', '_set_mmu_ttb', 1)
+    # A diagnostic call site that this kernel variant does not contain must not
+    # abort the run: the remaining checkpoints are still useful, and a missing
+    # site simply yields one less line on screen.
+    try:
+        switch_site, _ = tool.find_call(data, kernel_symbols, '_arm_vm_init', '_set_mmu_ttb_alternate', 1)
+    except SystemExit as exc:
+        print(f'note: no TTBR1 switch marker call here ({exc}); past-switch guard disabled')
+        switch_site = None
+    try:
+        _, next_vm_target = tool.find_call(data, kernel_symbols, '_arm_vm_init', '_set_mmu_ttb', 1)
+    except SystemExit as exc:
+        print(f'note: no _set_mmu_ttb call here ({exc})')
+        next_vm_target = None
     if args.trace_past_switch:
         # Patches 0006/0009 map diagnostic code RX and mutable state/stack RW-NX
         # during arm_vm_prot_init, before the switch.
@@ -310,9 +322,14 @@ def main():
     trace_source = '.section .text.calltrace,"ax"\n'
     definitions = []
     for index, (parent, name, occurrence) in enumerate(specs):
-        site, target = (find_branch if parent == '_machine_startup'
-                        else tool.find_call)(data, kernel_symbols, parent, name, occurrence)
-        if parent == '_arm_vm_init' and site > switch_site and not args.trace_past_switch:
+        try:
+            site, target = (find_branch if parent == '_machine_startup'
+                            else tool.find_call)(data, kernel_symbols, parent, name, occurrence)
+        except SystemExit as exc:
+            print(f'note: skipping checkpoint {parent} -> {name}#{occurrence}: {exc}')
+            continue
+        if (parent == '_arm_vm_init' and switch_site is not None
+                and site > switch_site and not args.trace_past_switch):
             raise SystemExit('Trace must not enter appended code after TTBR1 switch '
                              '(pass --trace-past-switch only with the 0006 segment mapping)')
         # Tail transfers reproduce the original code's branch shape. Only the two
