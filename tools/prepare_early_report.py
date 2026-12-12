@@ -93,6 +93,7 @@ def main():
     # kernel is deliberate and never accidental. Every hook point is re-verified
     # below regardless of which input is used.
     allowed = {
+        'aa16b508349c0b21aa9a27abc899fe41ec95fe77341bb718e73032b5b3ef7733',  # 14:58 trace-iter iPadOS kernel (the furthest baseline)
         '715fd0758070dcd188e3932c025b50deaa6ff27952dd5d81add0ef14f8b1abbf',  # TB710FU iPadOS 27 local build (clean tree) -- ADT probe input
         '02ba2ffb587f52b4dcaee5430c1ac878cad924778118db5ca81f17942b06293a',  # ci diag base
         # iPadOS 27 first-light diagnostic base (run 48929486038): core patches
