@@ -219,10 +219,18 @@ def main():
     if args.trace_dt_loop:
         # IODeviceTreeAlloc walks children with this exact trio; attachToParent is
         # inlined into the caller, so the loop markers are the only visible edge.
+        # MakeReferenceTable is inlined too, but its per-node property loop still
+        # has real call sites; hooking them shows which step of the loop stalls.
         specs += [
             ('__Z17IODeviceTreeAllocPv', '_SecureDTIterateEntries', 1),
             ('__Z17IODeviceTreeAllocPv', '_SecureDTEnterEntry', 1),
             ('__Z17IODeviceTreeAllocPv', '_SecureDTExitEntry', 1),
+            ('__ZL18MakeReferenceTablePK13OpaqueDTEntryb', '_SecureDTInitPropertyIterator', 1),
+            ('__ZL18MakeReferenceTablePK13OpaqueDTEntryb', '_SecureDTIterateProperties', 1),
+            ('__ZL18MakeReferenceTablePK13OpaqueDTEntryb', '_SecureDTIterateProperties', 2),
+            ('__ZL18MakeReferenceTablePK13OpaqueDTEntryb', '_SecureDTGetProperty', 1),
+            ('__ZL18MakeReferenceTablePK13OpaqueDTEntryb', '__ZN8OSSymbol17withCStringNoCopyEPKc', 1),
+            ('__ZL18MakeReferenceTablePK13OpaqueDTEntryb', '__ZN8OSSymbol17withCStringNoCopyEPKc', 2),
         ]
     specs += [('_arm_vm_init', name, occurrence) for name, occurrence in [
         ('_early_random', 1), ('_SecureDTLookupEntry', 1), ('_SecureDTGetProperty', 1),
