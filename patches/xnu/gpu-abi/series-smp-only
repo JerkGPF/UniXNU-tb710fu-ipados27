@@ -1,0 +1,13 @@
+# Minimal SM8650 secondary-CPU TTBR fix only.
+#
+# The full gpu-abi/series contains device patches written against the macOS
+# profile; 0001-0003/0005-0007 conflict with darwin26-syscalls.patch on iPadOS 27.
+# 0004 is the one stability fix we need for first-light: flush cpu_ttep to PoC
+# before secondary PSCI CPU_ON. Without it, secondary CPUs wake with MMU and
+# D-cache off, read a stale/zero TTBR1 from DRAM and reset the SoC -- observed
+# as the ~6 s reboot on this board when smp=1.
+#
+# Verified: `git apply --check` succeeds against the iPadOS 27 XNU tree
+# (osfmk/arm64/cpu.c:935-937 context matches) on 2026-12-12.
+# Requires -DXNU_TB710FU_GPU_ABI=1 in the defconfig (the patch body is gated).
+0004-tb710fu-smp-secondary-ttbr-clean.patch

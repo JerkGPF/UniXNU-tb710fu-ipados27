@@ -42,6 +42,12 @@ patch_series = [
   # absent and prelink's reviewed site rejected the build, and why
   # native_source_storage_start was never called (no root mount).
   "device:patches/xnu/core/series",
+  # SM8650 secondary-CPU stability: flush cpu_ttep to PoC before PSCI CPU_ON.
+  # Only 0004 from gpu-abi (the other six conflict with darwin26-syscalls on
+  # iPadOS 27). Without this, smp=1 secondary bring-up reads a stale/zero TTBR1
+  # and resets the SoC ~6 s into boot, before bsd_init/CDC. Requires
+  # -DXNU_TB710FU_GPU_ABI=1 in the defconfig. git-apply-checked 2026-12-12.
+  "device:patches/xnu/gpu-abi/series-smp-only",
 ]
 # Storage stack: sheng's iOS-ABI path. build-sheng-source-storage.py bundles
 # ShengUfs + RamBlock + VerifiedRoot sources and needs the shipped signed policy
