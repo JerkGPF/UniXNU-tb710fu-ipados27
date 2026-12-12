@@ -48,6 +48,10 @@ patch_series = [
   # and resets the SoC ~6 s into boot, before bsd_init/CDC. Requires
   # -DXNU_TB710FU_GPU_ABI=1 in the defconfig. git-apply-checked 2026-12-12.
   "device:patches/xnu/gpu-abi/series-smp-only",
+  # Early-crash diagnostic: map the injected __KDIAG segment RX before the
+  # TTBR1 switch so the reporter stays executable after the switch and can
+  # draw crash ESR/FAR/ELR. Inert unless tb-diag-segment=__KDIAG is present.
+  "device:patches/xnu/core/series-diag-only",
 ]
 # Storage stack: sheng's iOS-ABI path. build-sheng-source-storage.py bundles
 # ShengUfs + RamBlock + VerifiedRoot sources and needs the shipped signed policy
@@ -320,6 +324,7 @@ kernel_args = [
   "tum=g",
   "log=1",
   "native-ufs-probe=10",
+  "tb-diag-segment=__KDIAG",
 ]
 
 # FIRST-LIGHT: native-ufs-probe=10 is the read-only root check - the driver
