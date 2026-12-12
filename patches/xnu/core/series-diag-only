@@ -1,6 +1,8 @@
-# Minimal early-crash diagnostic mapping only.
-# 0006 maps an explicitly-requested __KDIAG segment RX before the TTBR1 switch,
-# so the injected early-reporter stays executable after the switch and can draw
-# the crash ESR/FAR/ELR to the screen. Inert unless tb-diag-segment=<name> boot
-# argument is present. git-apply-checked against iPadOS 27 XNU 2026-12-12.
+# Minimal early-crash diagnostic mapping: map __KDIAG code RX and __KDATRW
+# state/stack RW-NX before the TTBR1 switch, so the injected early-reporter
+# stays reachable AND writable after the switch and can draw the crash
+# ESR/FAR/ELR to the screen. Looked up by segment name (no boot argument);
+# a kernel without the pair behaves exactly as before. Handles the fileset
+# header via PE_get_kc_header(KCKindPrimary), which this iPadOS kernel already
+# uses at arm_vm_init.c:2038. git-apply-checked against iPadOS 27 XNU 2026-12-12.
 0023-tb710fu-diag-segment-rx.patch
