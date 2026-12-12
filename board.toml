@@ -54,6 +54,8 @@ patch_series = [
   # segment name; a kernel without the pair behaves as before.
   "device:patches/xnu/core/series-diag-only",
   "device:patches/xnu/core/series-cdc-early",
+  # Registry locks must exist before IODeviceTreeAlloc attaches nodes.
+  "device:patches/xnu/core/series-registry-init",
 ]
 # Storage stack: sheng's iOS-ABI path. build-sheng-source-storage.py bundles
 # ShengUfs + RamBlock + VerifiedRoot sources and needs the shipped signed policy
@@ -251,7 +253,7 @@ source = "dts/hardware.dts"
 #
 # Budget at 86 MiB: LZMA kernel ~22.5 + iPadOS Data seed ~21.8 + TrustCache
 # ~0.45 + GPU addon (only if staged) 27.7 -> ~72.5 MiB, inside the volume.
-size_mib = 94
+size_mib = 95
 # The root-policy bundle produced by build-sheng-source-storage.py from
 # scripts/policies/ipados-27.0.1-24A446. `unixnu payload` copies it into the
 # volume as Payloads/kernel.macho.vroot, which is what VerifiedRoot reads to

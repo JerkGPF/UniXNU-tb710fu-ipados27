@@ -1,0 +1,5 @@
+# Initialise the IORegistry (and its locks) before IOKit consumes the device
+# tree. The last-kernel constructor that normally does this does not run on this
+# prelink/fileset port, so attachToParent's WLOCK spins on an all-zero lock and
+# the boot hangs silently inside IODeviceTreeAlloc.
+0025-tb710fu-registry-init-before-iokit.patch

@@ -1,0 +1,27 @@
+Subject: [PATCH] tb710fu initialise the IORegistry before IOKit consumes the device tree
+
+Reason: this port hangs inside IORegistryEntry::attachToParent, whose first
+statement is WLOCK on gIORegistryLock. That lock is only lck_rw_init'd inside
+IORegistryEntry::initialize(), and the sole caller of initialize() is
+iokit_post_constructor_init(), an __attribute__((constructor)) in
+libsa/lastkernelconstructor.c. On this prelink/fileset kernel the constructor
+does not run before InitIOKit, so attachToParent takes an all-zero lock and spins
+forever: no panic, no output, which matches every observation (the subtree loop
+returns once, attachToParent prints enter and never returns, and the behaviour is
+independent of device-tree size).
+
+Fix: call IORegistryEntry::initialize() right before the root nub is allocated.
+initialize() is idempotent (guarded by if (!gRegistryRoot)), so a build where the
+constructor did run is unaffected -- the ordering just becomes explicit.
+
+diff --git a/iokit/Kernel/IOStartIOKit.cpp b/iokit/Kernel/IOStartIOKit.cpp
+--- a/iokit/Kernel/IOStartIOKit.cpp
++++ b/iokit/Kernel/IOStartIOKit.cpp
+@@ -150,5 +150,7 @@
+ 	interruptAccountingInit();
+ 
++	(void) IORegistryEntry::initialize();
++
+ 	gRootNub = new IOPlatformExpertDevice;
+ 	if (__improbable(gRootNub == NULL)) {
+ 		panic("Failed to allocate IOKit root nub");
