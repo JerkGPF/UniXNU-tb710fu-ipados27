@@ -40,7 +40,3 @@
 0020-tb710fu-memorystatus-clean-warn.patch
 0021-tb710fu-adhoc-library-validation.patch
 0022-tb710fu-audio-hal-mount.patch
-# 2026-12-12: start the device-owned CDC log transport at the head of
-# kernel_bootstrap_thread() so every kprintf from the IOKit bring-up is readable
-# over USB CDC instead of being lost while the port stops in IODeviceTreeAlloc.
-0024-tb710fu-cdc-start-early.patch
