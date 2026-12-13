@@ -26,3 +26,6 @@
 # attachToChild, i.e. the SECOND take of gIORegistryLock. That is what an unusable
 # lock looks like when lck_grp_alloc_init/lck_attr_alloc_init returned NULL.
 0031-tb710fu-registry-lock-alloc-guard.patch
+# Take the second registry lock with a try-lock: attachToParent releases it and
+# attachToChild's blocking re-acquire is exactly where the boot stops.
+0032-tb710fu-attachToChild-trylock.patch

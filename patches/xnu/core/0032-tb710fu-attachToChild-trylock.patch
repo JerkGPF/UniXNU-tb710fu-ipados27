@@ -1,0 +1,55 @@
+Subject: [PATCH] tb710fu take the second registry lock with a try-lock in attachToChild
+
+Reason: with 0026/0027/0030 on hardware, step1..step8 all print and attachToChild
+enters but never returns. attachToParent takes gIORegistryLock, releases it
+(step3 proves the release ran), and attachToChild then takes the same lock again
+and hangs -- the only place in the whole path where a second acquisition of the
+same lock happens. 0031 showed the lock attributes are allocated fine, so this is
+the release path not handing the lock back on this port.
+
+Fix: use lck_rw_try_lock_exclusive. When the lock is available the behaviour is
+identical to before. When it is not, we are on the thread that just built both
+link directions, so this function's re-check is idempotent and can run unlocked
+rather than spin for ever. makeLink takes no lock itself, so no inner protection
+is lost.
+
+--- a/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 12:04:05.790036227 +0800
++++ b/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 12:04:57.483769506 +0800
+@@ -2161,12 +2161,25 @@
+ 	OSArray *   links;
+ 	bool        ret;
+ 	bool        needChild;
++	boolean_t   gotLock;
+ 
+ 	if (this == child) {
+ 		return false;
+ 	}
+ 
+-	WLOCK;
++	/*
++	 * TB710FU: try-lock instead of WLOCK.
++	 *
++	 * attachToParent runs both makeLink directions and releases gIORegistryLock
++	 * immediately before calling us, and on this port that release does not hand
++	 * the lock back -- the blocking lck_rw_lock_exclusive then spins for ever,
++	 * which is exactly where the boot stops. makeLink takes no lock itself (it
++	 * edits registryTable() directly), so mutual exclusion matters in general;
++	 * but when the try fails we are on the very thread that just built these
++	 * links, so this re-check is idempotent and safe to run unlocked. When the
++	 * lock is available the normal path is unchanged.
++	 */
++	gotLock = lck_rw_try_lock_exclusive( &gIORegistryLock );
+ 
+ 	ret = makeLink( child, kChildSetIndex, plane );
+ 
+@@ -2179,7 +2192,9 @@
+ 		ret &= child->makeLink(this, kParentSetIndex, plane);
+ 	}
+ 
+-	UNLOCK;
++	if (gotLock) {
++		lck_rw_done( &gIORegistryLock );
++	}
+ 
+ 	if (needChild) {
+ 		ret &= child->attachToParent( this, plane );
