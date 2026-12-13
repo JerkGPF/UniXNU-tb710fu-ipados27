@@ -40,6 +40,11 @@ def main():
                    help='Patch this function entry (PACIBSP) to draw "XNU enter: <sym>" then '
                         'replay PACIBSP and jump to entry+4. Repeatable. Use to bisect past '
                         'load_context (e.g. _kernel_bootstrap_thread, _bsd_init).')
+    p.add_argument('--hook-dynamic', action='append', default=[], metavar='SYMBOL',
+                   help='With --hook-symbol: draw the C string in x0 (the hooked function\'s '
+                        'first argument) instead of the static "XNU enter" line. Used when a '
+                        'marker has to name the object it is on (e.g. a device-tree node). '
+                        'Repeatable; a symbol named here is also hooked if not already listed.')
     p.add_argument('--trace-bootstrap', action='store_true',
                    help='Trace milestones inside kernel_bootstrap up to kernel_thread_create '
                         'and load_context, which switch to the thread that runs bsd_init '
@@ -97,6 +102,12 @@ def main():
     # kernel is deliberate and never accidental. Every hook point is re-verified
     # below regardless of which input is used.
     allowed = {
+        '15f3e8ab2d9224a02e76669ff250342ee1d148af3a6a13d0d75957981a9bf6bb',  # 0041 all-blindspots kernel
+        '9c082325c8f0876e33dd3616742b1534783ca36bd56b1816fcbb1e418f8d84b7',  # restored-probe kernel
+        '7d29177031a865a4231f33f6508d9637d7ddf5fc0baa48bb91ebbf0e2a4ce8df',  # cdc-call-live kernel
+        '32df02bf376b49da6c1f532d0166029631a12f7a97e704398dd708826557d8f6',  # combined 0039+cdc-markers kernel
+        '11be07bf13e2f24ec5e29c594b295c63105501040c1dea780a0d5ac3ce7f5b3b',  # 0038 loop-marker kernel
+        '776bd2f52c9e91a6588b1122165cebe5a83dd571268d0e42258b01c6ac19a9f6',  # 0036 attachToChild 7-marker kernel
         '0b63a159b7df965aa1db369acc76afbd796b18a2fddbe4b79c7eda7b6849d4e7',  # 0035 heap-probe kernel
         '25163714496f687a5d1d90d3d937f2a47c34f06821f4e54033bab15e4b036fd3',  # 0034 makeLink markers kernel
         '257353f0a58e3143b13513d2f5962a7185f32692eb8f77bfcd81621af5c8fd0b',  # 0032 try-lock kernel
@@ -428,6 +439,10 @@ def main():
     # that draws "XNU enter: <sym>", replays PACIBSP, then jumps to entry+4.
     # Used to bisect past load_context where the call-trace cannot go.
     hook_sites = []
+    dynamic_hooks = set(args.hook_dynamic)
+    for name in args.hook_dynamic:
+        if name not in args.hook_symbol:
+            args.hook_symbol.append(name)
     for hi, hname in enumerate(args.hook_symbol):
         if hname not in kernel_symbols.values():
             raise SystemExit(f'hook symbol not found: {hname}')
@@ -437,17 +452,23 @@ def main():
             raise SystemExit(f'hook target {hname} does not start with PACIBSP/PACIASP ({hword:#010x})')
         hlabel, hresume = 'diag_hook_' + str(hi), 'diag_hook_resume_' + str(hi)
         hstage = 200 + hi
+        dynamic = hname in dynamic_hooks
+        # A dynamic hook draws the pointer in x0 (the hooked function's first
+        # argument) instead of a static "XNU enter" line, so one hook can name
+        # the object it is on. diag_live_call saves and restores x0 itself.
+        draw = ('  mov x17,x0\n' if dynamic else '  adr x17,' + hlabel + '_text\n')
         trace_source += (
             '.global ' + hlabel + '\n.hidden ' + hresume + '\n' + hlabel + ':\n' +
             '  adrp x16,diag_last_stage\n  add x16,x16,:lo12:diag_last_stage\n' +
             '  mov x17,#' + str(hstage) + '\n  str x17,[x16]\n' +
-            '  stp x17,x30,[sp,#-16]!\n  adr x17,' + hlabel + '_text\n  bl diag_live_call\n' +
+            '  stp x17,x30,[sp,#-16]!\n' + draw + '  bl diag_live_call\n' +
             '  ldp x17,x30,[sp],#16\n' +
             '  .inst ' + hex(hword) + '\n' +   # replay the original PAC op exactly
-            '  adrp x16,' + hresume + '\n  add x16,x16,:lo12:' + hresume + '\n  br x16\n' +
-            hlabel + '_text:\n  .asciz "XNU enter: ' + hname[1:] + '"\n.balign 4\n')
+            '  adrp x16,' + hresume + '\n  add x16,x16,:lo12:' + hresume + '\n  br x16\n')
+        if not dynamic:
+            trace_source += (hlabel + '_text:\n  .asciz "XNU enter: ' + hname[1:] + '"\n.balign 4\n')
         definitions += ['--defsym=' + hresume + '=' + hex(hva + 4)]
-        hook_sites.append((hva, hlabel, hname))
+        hook_sites.append((hva, hlabel, hname, dynamic))
 
     switch_helper_target = next(address for address, name in kernel_symbols.items()
                                 if name == switch_target)
@@ -559,7 +580,7 @@ def main():
         data[at:at + len(replacement)] = replacement
 
     patch_bytes(tool.file_offset(arm), struct.pack('<I', tool.branch(arm, table['diag_init'])), 'arm_init')
-    for hva, hlabel, hname in hook_sites:
+    for hva, hlabel, hname, _dynamic in hook_sites:
         patch_bytes(tool.file_offset(hva), struct.pack('<I', tool.branch(hva, table[hlabel])),
                     'entry_hook:' + hname)
     # Synchronous EL1 faults enter our own VBAR table installed at arm_init.

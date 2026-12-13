@@ -1,0 +1,114 @@
+Subject: [PATCH] tb710fu name every statement between io6 and io7, and each interrupt-map node
+
+Reason: 36 probes are live and the last reached marker is io6, i.e. the boot stops
+inside IODeviceTreeAlloc's close-out. The only unobserved region left is
+
+    io6 -> parent->release()
+        -> if (freeDT) { SecureDTInit / IODTFreeLoaderInfo }
+        -> gIODTSharedInterrupts / allInts dictionaries
+        -> IORegistryIterator::iterateOver(gIODTPlane, recursive)
+        -> while ((child = regIter->getNextObject()))
+               IODTMapInterruptsSharing(child, allInts)     <- 207 nodes
+        -> regIter->release()                                (io7)
+
+Offline parse of the flashed kernel.macho.adt (207 nodes / 1129 properties) shows
+that this loop is the first code in the kernel that resolves device-tree phandles:
+
+  * every node stores its handle as "phandle"; XNU's AddPHandle() and
+    IODTFindInterruptParent() look up "AAPL,phandle" (gIODTPHandleKey), so the
+    phandle table is empty and FindPHandle() returns NULL for every node;
+  * IODTGetICellCounts(NULL, ...) then dereferences the NULL regEntry, and
+  * /arm-io/qcommsmeud additionally points at phandle 0x2e (the PDC), a node the
+    ADT does not contain.
+
+So the close-out is not merely uninstrumented, it is the first consumer of data
+that may be malformed. These markers separate "iterator never advances" from
+"interrupt mapping of a specific node", which is what the next build must know.
+
+Markers, all in IODeviceTreeAlloc:
+
+  io10  after parent->release()
+  io11  after the freeDT block (skipped when the ADT is not freeable)
+  io12  after both dictionaries exist
+  io13  after iterateOver() and its assert
+  io14  loop head, after getNextObject(); the marker's argument is
+        "io14: <child name>" so the one-line reporter names the node
+  io15  after IODTMapInterruptsSharing() returns
+
+io14 takes a pointer so the entry probe can draw the runtime node name instead of
+a static "XNU enter" line; its buffer is a single static 80-byte string owned by
+the sole boot thread. Definitions are emitted at file top (io10..io15 and the
+formatter) so every use site is preceded by its declaration.
+
+diff --git a/iokit/Kernel/IODeviceTreeSupport.cpp b/iokit/Kernel/IODeviceTreeSupport.cpp
+index 740dfcd..21214dd 100644
+--- a/iokit/Kernel/IODeviceTreeSupport.cpp
++++ b/iokit/Kernel/IODeviceTreeSupport.cpp
+@@ -7,6 +7,35 @@ void __attribute__((noinline)) tb710fu_io6(void) { __asm__ volatile("" ::: "memo
+ void __attribute__((noinline)) tb710fu_io7(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_io8(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_io9(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io10(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io11(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io12(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io13(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io14(const char * text) { (void) text; __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io15(void) { __asm__ volatile("" ::: "memory"); }
++
++/* The interrupt-map loop visits 207 nodes and the reporter keeps only the last
++ * line, so each visit has to say which node it is on. The buffer lives here
++ * (single boot thread) and io14's argument is the message the probe draws. */
++static char tb710fu_io14_buf[80];
++static const char * tb710fu_io14_note(const char * name)
++{
++	int i = 0;
++
++	tb710fu_io14_buf[i++] = 'i';
++	tb710fu_io14_buf[i++] = 'o';
++	tb710fu_io14_buf[i++] = '1';
++	tb710fu_io14_buf[i++] = '4';
++	tb710fu_io14_buf[i++] = ':';
++	tb710fu_io14_buf[i++] = ' ';
++	if (name) {
++		while (*name && i < (int) sizeof(tb710fu_io14_buf) - 1) {
++			tb710fu_io14_buf[i++] = *name++;
++		}
++	}
++	tb710fu_io14_buf[i] = 0;
++	return tb710fu_io14_buf;
++}
+ 
+ /*
+  * Copyright (c) 1998-2006 Apple Computer, Inc. All rights reserved.
+@@ -266,6 +295,7 @@ IODeviceTreeAlloc( void * dtTop )
+ 	parent->attachToParent( IORegistryEntry::getRegistryRoot(), gIODTPlane);
+ 	tb710fu_io6();
+ 	parent->release();
++	tb710fu_io10();
+ 
+ 	if (freeDT) {
+ 		// free original device tree
+@@ -273,18 +303,23 @@ IODeviceTreeAlloc( void * dtTop )
+ 		IODTFreeLoaderInfo( "DeviceTree",
+ 		    (void *)dtMap[0], (int) round_page(dtMap[1]));
+ 	}
++	tb710fu_io11();
+ 
+ 	// adjust tree
+ 
+ 	gIODTSharedInterrupts = OSDictionary::withCapacity(4);
+ 	allInts = OSDictionary::withCapacity(4);
++	tb710fu_io12();
+ 	intMap = false;
+ 	regIter = IORegistryIterator::iterateOver( gIODTPlane,
+ 	    kIORegistryIterateRecursively );
+ 	assert( regIter && allInts && gIODTSharedInterrupts );
++	tb710fu_io13();
+ 	if (regIter && allInts && gIODTSharedInterrupts) {
+ 		while ((child = regIter->getNextObject())) {
++			tb710fu_io14( tb710fu_io14_note( child->getName() ) );
+ 			IODTMapInterruptsSharing( child, allInts );
++			tb710fu_io15();
+ 			if (!intMap && child->getProperty( gIODTInterruptParentKey)) {
+ 				intMap = true;
+ 			}

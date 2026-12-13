@@ -55,3 +55,7 @@
 # makeLink's tail (io_step4, after the pointer store) and IODeviceTreeAlloc's close-out
 # (io1..io9). One build covers every remaining statement before ConfigureIOKit.
 0041-tb710fu-alloc-tail-steps.patch
+# io6 is reached, io7 is not: mark every statement in between (io10..io15) and let
+# the loop head report the node name, so the next boot names the exact node whose
+# interrupt mapping (the first phandle consumer in the kernel) stalls.
+0042-tb710fu-interrupt-map-steps.patch
