@@ -180,7 +180,15 @@ static struct {
 
 static void cdc_checkpoint(const char *label)
 {
-    (void)label;
+    /*
+     * TB710FU: this used to be a no-op, so a CDC bring-up failure produced no
+     * output anywhere -- the transport's own ring is only readable once the
+     * port enumerates, and it never does when bring-up fails. boot_progress is
+     * live from PE_init_platform onward and draws straight to the framebuffer,
+     * which is exactly the window CDC starts in.
+     */
+    extern void boot_progress_stage(const char *message);
+    boot_progress_stage(label);
 }
 
 static void cdc_lane_op(void *context, const char *label)
