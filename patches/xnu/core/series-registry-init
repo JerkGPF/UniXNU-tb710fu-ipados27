@@ -41,3 +41,6 @@
 # Memory, the lock and makeLink are all ruled out; instrument attachToChild's own body
 # completely in one pass (7 markers) instead of one point per build.
 0036-tb710fu-attachToChild-steps.patch
+# ADT verified well-formed offline; the stall is in how it is addressed. Name the
+# entry/region that SecureDTGetProperty chokes on.
+0037-tb710fu-dt-lookup-bounds.patch

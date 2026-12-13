@@ -1,0 +1,48 @@
+Subject: [PATCH] tb710fu name the device-tree lookup that stalls in SecureDTGetProperty
+
+Reason: with the SecureDT probe chain on hardware the last entry is
+SecureDTGetProperty, and SecureDTIterateProperties never comes back for another
+property. SecureDTGetPropertyInternal is a bounded linear search over
+entry->nProperties, so it can only hang when the entry pointer or the region size is
+wrong -- and both are computed from DTRootNode/DTEnd rather than from our data.
+
+This adds three named panics inside that function:
+
+  "device tree region is empty"      -> DTEnd == DTRootNode, the loader handed us no
+                                        tree or the size field is zero
+  "dt entry %p outside region"       -> the entry walked off the tree (layout or
+                                        child iteration mismatch)
+  "has nProperties=%u (suspicious)"  -> the entry points at data, not a node header
+
+The ADT itself was verified offline: 207 nodes, 1129 properties, tail padding exactly
+0, every property name NUL-terminated and <= 30 bytes, and its 4-byte value padding is
+mathematically identical to next_prop_region's (36+length+3) & ~3. So the tree is
+well formed and the fault is in how it is addressed.
+
+--- a/pexpert/gen/device_tree.c	2026-12-13 15:22:51.890758253 +0800
++++ b/pexpert/gen/device_tree.c	2026-12-13 15:22:52.252495872 +0800
+@@ -606,6 +606,24 @@
+ 
+ 	ASSERT_HEADER_IN_DT_REGION(region_start, region_start + region_size, entry, sizeof(DeviceTreeNode));
+ 
++	/*
++	 * TB710FU: the registry stalls inside this call. A linear search over
++	 * entry->nProperties cannot hang unless that count or the entry pointer is
++	 * wrong, so name the offending value instead of looping.
++	 */
++	if (region_size == 0) {
++		panic("tb710fu: device tree region is empty (root %p size 0)", (void *)region_start);
++	}
++	if ((uintptr_t)entry < region_start ||
++	    (uintptr_t)entry + sizeof(DeviceTreeNode) > region_start + region_size) {
++		panic("tb710fu: dt entry %p outside region [%p,+%zu)",
++		    (void *)entry, (void *)region_start, (size_t)region_size);
++	}
++	if (entry->nProperties > 64) {
++		panic("tb710fu: dt entry %p has nProperties=%u (suspicious), lookup '%s'",
++		    (void *)entry, entry->nProperties, propertyName);
++	}
++
+ 	if (entry->nProperties == 0) {
+ 		return kError;
+ 	} else {
