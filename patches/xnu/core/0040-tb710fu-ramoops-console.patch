@@ -1,30 +1,38 @@
 Subject: [PATCH] tb710fu mirror the console into the ramoops zone so a hang is readable
 
-Reason: the reporter can only draw one line (qr=FALSE since 2026-12-12), so a hang at
-any point before that line is invisible and every diagnosis so far needed a framebuffer
-photo. A hang is not an exception, so no fault frame can be drawn either.
+Reason: the reporter can only draw one line (qr=FALSE since 2026-12-12) and a hang is
+not an exception, so nothing before the last reached marker is ever visible -- which is
+exactly why the cdcentry markers were overwritten by the IOKit ones and every diagnosis
+needed a framebuffer photo.
 
 Adapted from bmk-keyeast/UniXNU-tb710fu's tb710fu-ramoops-console.patch (same device,
 same locked ABL). The console is mirrored into the ramoops console zone in the layout
-Linux pstore expects (12-byte header {sig,start,size}, text ring, Reed-Solomon parity
-over GF(2^8) poly 0x11d), so the log survives a reset and can be dumped afterwards --
-by the stock Android pstore, or directly with "edl peek 0xac340000".
+Linux pstore expects: a 12-byte header {sig,start,size}, a text ring, and Reed-Solomon
+parity over GF(2^8) with polynomial 0x11d. The ring survives a reset, so the log can be
+dumped afterwards by the stock Android pstore or directly with
+"edl peek 0xac340000 <len> out.bin".
 
-Two changes from the original: it does not depend on boot_progress_stage (absent from
-this tree, and using it is what broke the 0024 and earlier builds), and it keeps the
-'\r' filter so CRLF does not double-write.
+Differences from the original: no dependency on boot_progress_stage (absent from this
+tree -- calling it is what broke earlier builds), the include is anchored after the
+first real #include rather than the licence header, and the '\r' filter is kept so CRLF
+does not double-write. Generated with git diff so the added files carry proper new-file
+headers, and verified with git apply --check + a full apply.
 
 Boot arguments enable it: ramoops=<PA> ramoops_size=<bytes> ramoops_reset_after=<s>.
 
-diff -ruN a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
---- a/osfmk/arm/arm_init.c	2026-12-13 18:11:48.566882011 +0800
-+++ b/osfmk/arm/arm_init.c	2026-12-13 18:11:49.149816069 +0800
-@@ -1,3 +1,4 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index 6690846..d36bb64 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -30,6 +30,7 @@
+  */
+ 
+ #include <debug.h>
 +#include <kern/tb710fu_ramoops.h>
- /*
-  * Copyright (c) 2007-2024 Apple Inc. All rights reserved.
-  *
-@@ -570,6 +571,7 @@
+ #include <mach_ldebug.h>
+ #include <mach_kdp.h>
+ 
+@@ -570,6 +571,7 @@ arm_init(
  	pmap_first_pnum = (ppnum_t)atop(gDramBase);
  
  	arm_vm_init(xmaxmem, args);
@@ -32,10 +40,11 @@ diff -ruN a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
  
  	if (debug_boot_arg) {
  		patch_low_glo();
-diff -ruN a/osfmk/conf/files b/osfmk/conf/files
---- a/osfmk/conf/files	2026-12-13 18:11:48.605079889 +0800
-+++ b/osfmk/conf/files	2026-12-13 18:11:49.152569366 +0800
-@@ -120,6 +120,7 @@
+diff --git a/osfmk/conf/files b/osfmk/conf/files
+index 75bbfc1..0d576b8 100644
+--- a/osfmk/conf/files
++++ b/osfmk/conf/files
+@@ -120,6 +120,7 @@ osfmk/kern/compact_id.c			standard
  osfmk/kern/core_analytics.c		standard
  osfmk/kern/counter_common.c		standard
  osfmk/kern/debug.c			standard
@@ -43,15 +52,19 @@ diff -ruN a/osfmk/conf/files b/osfmk/conf/files
  osfmk/kern/ext_paniclog.c 	standard
  osfmk/kern/energy_perf.c		standard
  osfmk/kern/exception.c		standard
-diff -ruN a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
---- a/osfmk/console/serial_console.c	2026-12-13 18:11:48.587351632 +0800
-+++ b/osfmk/console/serial_console.c	2026-12-13 18:11:49.151462339 +0800
-@@ -1,3 +1,4 @@
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+index 7784e72..a1f85f0 100644
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -28,6 +28,7 @@
+ 
+ #ifdef __x86_64__
+ #include <i386/mp.h>
 +#include <kern/tb710fu_ramoops.h>
- /*
-  * Copyright (c) 2000-2020 Apple, Inc. All rights reserved.
-  *
-@@ -252,6 +253,10 @@
+ #include <i386/cpu_data.h>
+ #include <i386/bit_routines.h>
+ #include <i386/machine_routines.h>
+@@ -252,6 +253,10 @@ static inline void
  _cnputc(char c, bool poll)
  {
  	bool in_debugger = (kernel_debugger_entry_count > 0);
@@ -62,9 +75,11 @@ diff -ruN a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
  	const uint32_t idx = get_cons_ops_index();
  
  	poll = poll || in_debugger;
-diff -ruN a/osfmk/kern/tb710fu_ramoops.c b/osfmk/kern/tb710fu_ramoops.c
---- a/osfmk/kern/tb710fu_ramoops.c	1970-01-01 08:00:00.000000000 +0800
-+++ b/osfmk/kern/tb710fu_ramoops.c	2026-12-13 18:11:48.752926976 +0800
+diff --git a/osfmk/kern/tb710fu_ramoops.c b/osfmk/kern/tb710fu_ramoops.c
+new file mode 100644
+index 0000000..d2bed0e
+--- /dev/null
++++ b/osfmk/kern/tb710fu_ramoops.c
 @@ -0,0 +1,357 @@
 +// SPDX-License-Identifier: MIT
 +/*
@@ -423,9 +438,11 @@ diff -ruN a/osfmk/kern/tb710fu_ramoops.c b/osfmk/kern/tb710fu_ramoops.c
 +STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, arm_reset_timer);
 +
 +#endif /* TB710FU_RAMOOPS_HOSTTEST */
-diff -ruN a/osfmk/kern/tb710fu_ramoops.h b/osfmk/kern/tb710fu_ramoops.h
---- a/osfmk/kern/tb710fu_ramoops.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/osfmk/kern/tb710fu_ramoops.h	2026-12-13 18:11:48.763419081 +0800
+diff --git a/osfmk/kern/tb710fu_ramoops.h b/osfmk/kern/tb710fu_ramoops.h
+new file mode 100644
+index 0000000..9661077
+--- /dev/null
++++ b/osfmk/kern/tb710fu_ramoops.h
 @@ -0,0 +1,8 @@
 +// SPDX-License-Identifier: MIT
 +#ifndef KERN_TB710FU_RAMOOPS_H
