@@ -1,0 +1,44 @@
+Subject: [PATCH] tb710fu mark the tail of MakeReferenceTable's loop body
+
+Reason: 0038's mt4 printed on hardware, which means propTable->setObject() succeeded --
+the dictionary write and the grow it may trigger are both fine. What remains before the
+loop continues is five statements: data->release(), nameKey->release(), the
+gIODTNameKey branch (which allocates a fresh OSSymbol), the gIODTUnitKey branch, and the
+"reg" default-location branch.
+
+  mt5 after both release() calls
+  mt6 at the end of the loop body, after the branch chain
+  mt7 before return regEntry, i.e. the whole per-node loop finished
+
+--- a/iokit/Kernel/IODeviceTreeSupport.cpp	2026-12-13 16:31:42.740392369 +0800
++++ b/iokit/Kernel/IODeviceTreeSupport.cpp	2026-12-13 16:31:43.123892796 +0800
+@@ -422,6 +422,10 @@
+ void __attribute__((noinline)) tb710fu_mt3(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_mt4(void) { __asm__ volatile("" ::: "memory"); }
+ 
++void __attribute__((noinline)) tb710fu_mt5(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_mt6(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_mt7(void) { __asm__ volatile("" ::: "memory"); }
++
+ static IORegistryEntry *
+ MakeReferenceTable( DTEntry dtEntry, bool copy )
+ {
+@@ -482,6 +486,7 @@
+ 			tb710fu_mt4();
+ 			data->release();
+ 			nameKey->release();
++			tb710fu_mt5();
+ 
+ 			if (nameKey == gIODTNameKey) {
+ 				if (copy) {
+@@ -506,8 +511,10 @@
+ 				snprintf(location, sizeof(location), "%X", *((uint32_t *) prop));
+ 				regEntry->setLocation( location );
+ 			}
++			tb710fu_mt6();
+ 		}
+ 	}
++	tb710fu_mt7();
+ 
+ 	return regEntry;
+ }
