@@ -102,6 +102,7 @@ def main():
     # kernel is deliberate and never accidental. Every hook point is re-verified
     # below regardless of which input is used.
     allowed = {
+        'a49ea94b2a7504ee599863292ba654af01fd4c588796194afc7dc17410fa1ff6',  # 0042 interrupt-map steps kernel
         '15f3e8ab2d9224a02e76669ff250342ee1d148af3a6a13d0d75957981a9bf6bb',  # 0041 all-blindspots kernel
         '9c082325c8f0876e33dd3616742b1534783ca36bd56b1816fcbb1e418f8d84b7',  # restored-probe kernel
         '7d29177031a865a4231f33f6508d9637d7ddf5fc0baa48bb91ebbf0e2a4ce8df',  # cdc-call-live kernel

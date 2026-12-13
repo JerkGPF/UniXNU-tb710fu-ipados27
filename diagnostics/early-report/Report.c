@@ -536,7 +536,12 @@ VOID diag_live_text(TB_REPORT *s,CONST CHAR8 *message){
   UINTN horizontal=s->Width>32?(s->Width-32)/121:0;
   if(scale>horizontal)scale=horizontal;
   if(scale>8)scale=8;
-  UINTN side=scale*121,rows=qr?112+side:48;
+  /* Two text lines: the live message and the stage of the hook that drew it.
+   * A hook may legitimately hand over an empty string (the io14 probe prints a
+   * device-tree node name, and one node can have none), so the second line is
+   * what makes the last reached checkpoint readable on its own. */
+  UINTN text_scale=s->Width>=1600?2:1;
+  UINTN side=scale*121,rows=qr?112+side:(UINTN)(8+2*21*text_scale);
   UINT64 old_tcr,old_ttbr,table_pa,fb=s->Framebuffer,bytes=s->RowBytes*rows;
   if(!fb||s->Width<320||s->Width>8192||s->Height<320||s->Height>8192||!scale||
      s->RowBytes<s->Width*4||s->RowBytes>65536||rows>s->Height||
@@ -558,7 +563,15 @@ VOID diag_live_text(TB_REPORT *s,CONST CHAR8 *message){
   UINT64 temporary=(old_tcr&~0xffffULL)|0x3519;
   map_gop(table_pa,temporary);
   for(UINTN y=0;y<rows;y++)for(UINTN x=0;x<s->Width;x++)pixel(s,x,y,0xff000000);
-  draw_text(s,message,16,4,s->Width>=1600?2:1);
+  draw_text(s,message[0]?message:"(hook passed no text)",16,4,text_scale);
+  {
+    CHAR8 stage[24];UINTN at=0;UINT64 value=diag_last_stage;CHAR8 digits[20];UINTN count=0;
+    stage[at++]='S';stage[at++]='=';
+    do{digits[count++]=(CHAR8)('0'+value%10);value/=10;}while(value&&count<sizeof(digits));
+    while(count)stage[at++]=digits[--count];
+    stage[at]=0;
+    draw_text(s,stage,16,(UINTN)(4+21*text_scale),text_scale);
+  }
   if(qr)draw_text(s,"PREPARING FINAL CHECKPOINT TRANSFER ",16,52,1);
   map_gop(old_ttbr,old_tcr);
   if(!qr)return;
