@@ -1,0 +1,44 @@
+Subject: [PATCH] tb710fu verify the IOKit heap is writable before building the registry
+
+Reason: with the makeLink markers on hardware the last output is
+tb710fu_link_step3, the marker immediately before makeLink returns. After it only a
+single pointer store runs (reserved->fRegistryEntryParentGenerationCount++) before
+return, and a plain store cannot hang unless the target memory is not normally
+accessible -- the reference port hit exactly that on this SoC ("low DRAM outside
+XNU's DRAM aperture uses Device attributes", ESR=0x96000061), where a store stalls
+instead of faulting.
+
+Allocates the same ExpansionData the registry uses, writes a pattern, reads it back
+and frees it, before the registry is built:
+
+  panic "alloc returned NULL"     -> the heap hands out nothing
+  panic "write did not read back" -> memory unreliable (Device attributes)
+  no panic                        -> heap fine, stall is elsewhere
+
+--- a/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 13:48:55.897298918 +0800
++++ b/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 13:48:56.271226758 +0800
+@@ -178,6 +178,24 @@
+ 			panic("tb710fu: IORegistry lock unusable at init (re-acquire after release)");
+ 		}
+ 		lck_rw_done(&gIORegistryLock);
++		/*
++		 * TB710FU memory probe: IOKit reaches makeLink's final marker and then stops
++		 * on a single pointer store, which can only hang if the target memory is not
++		 * normally accessible (Device attributes stall instead of faulting). Check
++		 * the heap the registry uses is writable and reads back before building it.
++		 */
++		{
++			ExpansionData *probe = IOMallocType(ExpansionData);
++			if (!probe) {
++				panic("tb710fu: ExpansionData alloc returned NULL");
++			}
++			probe->fRegistryEntryID = 0x5A5AA5A5DEADBEEFULL;
++			if (probe->fRegistryEntryID != 0x5A5AA5A5DEADBEEFULL) {
++				panic("tb710fu: ExpansionData write did not read back (got %llx)",
++				    probe->fRegistryEntryID);
++			}
++			IOFreeType(probe, ExpansionData);
++		}
+ 
+ 		gRegistryRoot = new IORegistryEntry;
+ 		gIORegistryPlanes = OSDictionary::withCapacity( 1 );

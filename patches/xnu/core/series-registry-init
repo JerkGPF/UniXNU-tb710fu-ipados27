@@ -35,3 +35,6 @@
 # 0033 proved the lock is fine at init; the try-lock cannot spin, so what is left is
 # makeLink -- the only unobserved code in the attach path.
 0034-tb710fu-makeLink-steps.patch
+# IOKit reaches makeLink's last marker and stops on a plain pointer store, which
+# only hangs if the memory is not normally accessible. Probe the heap before use.
+0035-tb710fu-heap-writability-probe.patch
