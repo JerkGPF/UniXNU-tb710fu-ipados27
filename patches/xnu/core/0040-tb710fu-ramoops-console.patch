@@ -7,19 +7,18 @@ overwritten by the IOKit ones exactly that way, and every diagnosis needed a pho
 Adapted from bmk-keyeast/UniXNU-tb710fu's tb710fu-ramoops-console.patch (same device,
 same locked ABL). The console is mirrored into the ramoops console zone in the Linux
 pstore layout: 12-byte header {sig,start,size}, text ring, Reed-Solomon parity over
-GF(2^8) poly 0x11d. The ring survives a reset, so the log can be dumped afterwards by
-the stock Android pstore or directly with "edl peek 0xac340000 <len> out.bin".
+GF(2^8) poly 0x11d. The ring survives a reset, so the log can be dumped afterwards with
+"edl peek 0xac340000 <len> out.bin" or by the stock Android pstore.
 
-This revision stops touching arm_init.c entirely. Four earlier attempts failed there:
-the tree's own patches (native-4k-user-abi, arm64-hotpath-cache-idle) keep moving
-arm_vm_init between 522 and 532+, so any hunk anchored in that file rots. The init call
-now lives in tb710fu_cdc_start() (package/Tb710fuUsbCdc/CdcXnu.c, fully under this
-board's control), which runs on kernel_bootstrap_thread -- after arm_vm_init, before
-PE_init_iokit -- and is a no-op unless ramoops=<PA> is set.
-
-Remaining pieces, all in stable files: serial_console.c mirrors every console byte
-except '\r' (include anchored before the first #include, since the real includes sit
-inside #ifdef __x86_64__), and conf/files adds the object.
+Fixes from the five earlier attempts:
+ - does not touch arm_init.c at all; the init call lives in tb710fu_cdc_start()
+   (CdcXnu.c, board-owned), which runs on kernel_bootstrap_thread between arm_vm_init
+   and PE_init_iokit
+ - the serial_console.c include is placed BEFORE "#ifdef __x86_64__", not inside it --
+   that block wraps every include in the file, so an include placed with them is
+   preprocessed away on arm64 and _cnputc then fails with an implicit declaration
+ - generated from upstream xnu d8b80295 with native-4k-user-abi applied, 1-line hunks,
+   git format, verified with git apply --check and a full apply
 
 Boot arguments enable it: ramoops=<PA> ramoops_size=<bytes> ramoops_reset_after=<s>.
 
@@ -32,14 +31,15 @@ index 75bbfc1..0d576b8 100644
 +osfmk/kern/tb710fu_ramoops.c		standard
  osfmk/kern/ext_paniclog.c 	standard
 diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
-index e6d38d3..a32356a 100644
+index e6d38d3..5051952 100644
 --- a/osfmk/console/serial_console.c
 +++ b/osfmk/console/serial_console.c
-@@ -29,2 +29,3 @@
- #ifdef __x86_64__
+@@ -28,2 +28,4 @@
+ 
 +#include <kern/tb710fu_ramoops.h>
- #include <i386/mp.h>
-@@ -254,2 +255,6 @@ _cnputc(char c, bool poll)
++
+ #ifdef __x86_64__
+@@ -254,2 +256,6 @@ _cnputc(char c, bool poll)
  	bool in_debugger = (kernel_debugger_entry_count > 0);
 +
 +	if (c != '\r') {
