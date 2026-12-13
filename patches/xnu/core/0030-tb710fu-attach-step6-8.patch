@@ -1,0 +1,45 @@
+Subject: [PATCH] tb710fu add step6/7/8 after the per-entry lock in attachToParent
+
+Reason: with 0026+0027 on hardware, step1..step5 all print, so the global lock,
+both makeLink calls and the per-entry recursive lock are all fine. The stall is
+after step5, which leaves four candidates in one block:
+
+  getPropertyTable()
+  OSCollectionIterator::withCollection(ptable)     <-- allocates
+  the while (getNextObject()) loop over properties
+  parent->attachToChild()                          <-- takes WLOCK again
+
+step6 sits right after the iterator is created, step7 right after PUNLOCK, and
+step8 immediately before attachToChild, so the last marker names the candidate.
+
+--- a/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 10:49:44.598327713 +0800
++++ b/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 10:49:44.965302093 +0800
+@@ -2077,6 +2077,9 @@
+ void __attribute__((noinline)) tb710fu_attach_step3(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_attach_step4(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_attach_step5(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_attach_step6(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_attach_step7(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_attach_step8(void) { __asm__ volatile("" ::: "memory"); }
+ 
+ bool
+ IORegistryEntry::attachToParent( IORegistryEntry * parent,
+@@ -2134,6 +2137,7 @@
+ 	OSDictionary *ptable = getPropertyTable();
+ 	OSCollectionIterator *iter =
+ 	    OSCollectionIterator::withCollection( ptable );
++	tb710fu_attach_step6();
+ 	if (iter) {
+ 		const OSSymbol *key;
+ 
+@@ -2152,8 +2156,10 @@
+ 	}
+ 
+ 	PUNLOCK;
++	tb710fu_attach_step7();
+ 
+ 	if (needParent) {
++		tb710fu_attach_step8();
+ 		ret &= parent->attachToChild( this, plane );
+ 	}
+ 

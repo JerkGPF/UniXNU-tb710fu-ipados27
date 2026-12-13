@@ -97,6 +97,9 @@ def main():
     # kernel is deliberate and never accidental. Every hook point is re-verified
     # below regardless of which input is used.
     allowed = {
+        '782645fc932a290038845e29eb1ac657a515983ac3eab7b3b2f2f4ab8822f3fd',  # 0025+0026+0027+0028+0029 kernel
+        '1571fa804307e74ddeade5c63e61e2e80635eff92cc3bd229396044216abf56c',  # 0026 attach step-marker kernel
+        'c1133552b7db9fb52c48572300503c685da7ccc868baa69976e0a12e4f6bef00',  # 0025 registry-lock fix kernel
         'f5c3c42e7c589b7dc5567734bd16066916c3d9b541753140e5919c3d408f651a',  # 0024 CDC-early kernel, first one with 0023 mapping
         'aa16b508349c0b21aa9a27abc899fe41ec95fe77341bb718e73032b5b3ef7733',  # 14:58 trace-iter iPadOS kernel (the furthest baseline)
         '715fd0758070dcd188e3932c025b50deaa6ff27952dd5d81add0ef14f8b1abbf',  # TB710FU iPadOS 27 local build (clean tree) -- ADT probe input

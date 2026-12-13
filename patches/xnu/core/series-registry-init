@@ -19,3 +19,6 @@
 # kern.boot_payload_memory report so the next boot can show what was given back.
 0028-tb710fu-window-memory-excluded-ranges.patch
 0029-tb710fu-payload-boot-memory-report.patch
+# step6/7/8 after PLOCK: step1..step5 all print on hardware, so the stall is the
+# property-table walk or the second WLOCK inside attachToChild.
+0030-tb710fu-attach-step6-8.patch
