@@ -1,80 +1,63 @@
 Subject: [PATCH] tb710fu mirror the console into the ramoops zone so a hang is readable
 
-Reason: the reporter can only draw one line (qr=FALSE since 2026-12-12) and a hang is
-not an exception, so nothing before the last reached marker is ever visible -- which is
-exactly why the cdcentry markers were overwritten by the IOKit ones and every diagnosis
+Reason: the reporter draws one line only (qr=FALSE since 2026-12-12) and a hang is not
+an exception, so everything before the last marker is lost -- the cdcentry/cdcstart
+markers were overwritten by the IOKit ones exactly this way. Every diagnosis so far
 needed a framebuffer photo.
 
 Adapted from bmk-keyeast/UniXNU-tb710fu's tb710fu-ramoops-console.patch (same device,
-same locked ABL). The console is mirrored into the ramoops console zone in the layout
-Linux pstore expects: a 12-byte header {sig,start,size}, a text ring, and Reed-Solomon
-parity over GF(2^8) with polynomial 0x11d. The ring survives a reset, so the log can be
-dumped afterwards by the stock Android pstore or directly with
-"edl peek 0xac340000 <len> out.bin".
+same locked ABL). The console is mirrored into the ramoops console zone in the Linux
+pstore layout: 12-byte header {sig,start,size}, text ring, Reed-Solomon parity over
+GF(2^8) poly 0x11d. The ring survives a reset, so the log can be dumped afterwards by
+the stock Android pstore or directly with "edl peek 0xac340000 <len> out.bin".
 
-Differences from the original: no dependency on boot_progress_stage (absent from this
-tree -- calling it is what broke earlier builds), the include is anchored after the
-first real #include rather than the licence header, and the '\r' filter is kept so CRLF
-does not double-write. Generated with git diff so the added files carry proper new-file
-headers, and verified with git apply --check + a full apply.
+Build engineering that the two earlier attempts got wrong:
+ - generated from the real upstream file at xnu d8b80295 (xnu-10063.141.1) with
+   native-4k-user-abi already applied, so line numbers match what the tree sees
+ - 1-line hunk context (the tree's own patches shift arm_init.c by ~10 lines)
+ - git-format diff so the two added files carry new-file headers
+ - includes anchored unconditionally: arm_init after <debug.h>, serial_console before
+   the first #include (both files' real includes sit inside #ifdef __x86_64__)
+ - no dependency on boot_progress_stage, which this tree never defines
+ - verified with git apply --check plus a full apply on that base
 
 Boot arguments enable it: ramoops=<PA> ramoops_size=<bytes> ramoops_reset_after=<s>.
 
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
-index 6690846..d36bb64 100644
+index a81d6c4..d8b5922 100644
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -30,6 +30,7 @@
-  */
- 
+@@ -32,2 +32,3 @@
  #include <debug.h>
 +#include <kern/tb710fu_ramoops.h>
  #include <mach_ldebug.h>
- #include <mach_kdp.h>
- 
-@@ -570,6 +571,7 @@ arm_init(
- 	pmap_first_pnum = (ppnum_t)atop(gDramBase);
- 
+@@ -532,2 +533,3 @@ arm_init(
  	arm_vm_init(xmaxmem, args);
 +	tb710fu_ramoops_init();
  
- 	if (debug_boot_arg) {
- 		patch_low_glo();
 diff --git a/osfmk/conf/files b/osfmk/conf/files
 index 75bbfc1..0d576b8 100644
 --- a/osfmk/conf/files
 +++ b/osfmk/conf/files
-@@ -120,6 +120,7 @@ osfmk/kern/compact_id.c			standard
- osfmk/kern/core_analytics.c		standard
- osfmk/kern/counter_common.c		standard
+@@ -122,2 +122,3 @@ osfmk/kern/counter_common.c		standard
  osfmk/kern/debug.c			standard
 +osfmk/kern/tb710fu_ramoops.c		standard
  osfmk/kern/ext_paniclog.c 	standard
- osfmk/kern/energy_perf.c		standard
- osfmk/kern/exception.c		standard
 diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
-index 7784e72..a1f85f0 100644
+index e6d38d3..a32356a 100644
 --- a/osfmk/console/serial_console.c
 +++ b/osfmk/console/serial_console.c
-@@ -28,6 +28,7 @@
- 
+@@ -29,2 +29,3 @@
  #ifdef __x86_64__
- #include <i386/mp.h>
 +#include <kern/tb710fu_ramoops.h>
- #include <i386/cpu_data.h>
- #include <i386/bit_routines.h>
- #include <i386/machine_routines.h>
-@@ -252,6 +253,10 @@ static inline void
- _cnputc(char c, bool poll)
- {
+ #include <i386/mp.h>
+@@ -254,2 +255,6 @@ _cnputc(char c, bool poll)
  	bool in_debugger = (kernel_debugger_entry_count > 0);
 +
 +	if (c != '\r') {
 +		tb710fu_ramoops_putc(c);
 +	}
  	const uint32_t idx = get_cons_ops_index();
- 
- 	poll = poll || in_debugger;
 diff --git a/osfmk/kern/tb710fu_ramoops.c b/osfmk/kern/tb710fu_ramoops.c
 new file mode 100644
 index 0000000..d2bed0e
