@@ -97,6 +97,8 @@ def main():
     # kernel is deliberate and never accidental. Every hook point is re-verified
     # below regardless of which input is used.
     allowed = {
+        '257353f0a58e3143b13513d2f5962a7185f32692eb8f77bfcd81621af5c8fd0b',  # 0032 try-lock kernel
+        '7fe2dd2fa0ec1053a9d163b2ce6d38a60310799d1fc563d67c0c5f531aa26974',  # step6/7/8 kernel
         '782645fc932a290038845e29eb1ac657a515983ac3eab7b3b2f2f4ab8822f3fd',  # 0025+0026+0027+0028+0029 kernel
         '1571fa804307e74ddeade5c63e61e2e80635eff92cc3bd229396044216abf56c',  # 0026 attach step-marker kernel
         'c1133552b7db9fb52c48572300503c685da7ccc868baa69976e0a12e4f6bef00',  # 0025 registry-lock fix kernel

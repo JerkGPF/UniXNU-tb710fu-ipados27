@@ -29,3 +29,6 @@
 # Take the second registry lock with a try-lock: attachToParent releases it and
 # attachToChild's blocking re-acquire is exactly where the boot stops.
 0032-tb710fu-attachToChild-trylock.patch
+# Self-test the lock at init: try-lock cannot spin, so if attachToChild still hangs
+# the lock is unusable rather than contended. The panic text names which.
+0033-tb710fu-registry-lock-selftest.patch

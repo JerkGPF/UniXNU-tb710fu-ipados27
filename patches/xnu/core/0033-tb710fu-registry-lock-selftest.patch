@@ -1,0 +1,39 @@
+Subject: [PATCH] tb710fu self-test the IORegistry lock the moment it is initialised
+
+Reason: with the try-lock build attachToChild still never returns, and
+lck_rw_try_lock_exclusive cannot spin -- it does one atomic attempt and returns. So
+this is not contention, and not attachToChild's blocking behaviour: the lock itself
+is unusable by the time IORegistry is built.
+
+Acquire/release/acquire is run right after lck_rw_init, before anything else uses it:
+
+  "unusable at init (first acquire)"            -> never usable
+  "unusable at init (re-acquire after release)" -> worked once, release does not
+                                                   hand it back
+  no panic                                      -> fine at init, something later
+                                                   breaks it
+
+--- a/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 12:45:26.318418409 +0800
++++ b/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 12:45:26.633808188 +0800
+@@ -163,6 +163,21 @@
+ 			panic("tb710fu: IORegistry lock grp/attr alloc failed grp=%p attr=%p",
+ 			    gIORegistryLockGrp, gIORegistryLockAttr);
+ 		}
++		/*
++		 * TB710FU self-test: attachToParent takes this lock once successfully and
++		 * every later acquisition -- blocking or try -- never completes, so the
++		 * lock is unusable rather than contended. lck_rw_try_lock_exclusive cannot
++		 * spin (one atomic attempt, then return), so checking the basic
++		 * acquire/release/acquire cycle here attributes the failure correctly.
++		 */
++		if (!lck_rw_try_lock_exclusive(&gIORegistryLock)) {
++			panic("tb710fu: IORegistry lock unusable at init (first acquire)");
++		}
++		lck_rw_done(&gIORegistryLock);
++		if (!lck_rw_try_lock_exclusive(&gIORegistryLock)) {
++			panic("tb710fu: IORegistry lock unusable at init (re-acquire after release)");
++		}
++		lck_rw_done(&gIORegistryLock);
+ 
+ 		gRegistryRoot = new IORegistryEntry;
+ 		gIORegistryPlanes = OSDictionary::withCapacity( 1 );
