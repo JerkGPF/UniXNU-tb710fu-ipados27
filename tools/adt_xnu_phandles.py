@@ -69,7 +69,7 @@ def walk(node, path=''):
         if key == 'name':
             name = value.rstrip(b'\x00').decode('latin-1')
             break
-    here = path + '/' + name if path else '/'
+    here = (path.rstrip('/') + '/' + name) if path else '/'
     yield here, node
     for child in children:
         yield from walk(child, here)
@@ -83,6 +83,10 @@ def main() -> int:
     ap.add_argument('--drop-interrupts', action='append', default=[], metavar='NODE',
                     help='node name whose interrupts/interrupt-parent are dropped because '
                          'its handle is not in the ADT; repeatable')
+    ap.add_argument('--memory-map-root-policies', action='store_true',
+                    help='add the 16-byte RootPolicies placeholder to /chosen/memory-map. '
+                         'DarwinBoot fills it from Payloads/kernel.macho.vroot, and refuses to '
+                         'boot unless the entry and that file are both present.')
     args = ap.parse_args()
 
     cai, ads = load_helpers()
@@ -115,6 +119,19 @@ def main() -> int:
             removed = len(props) - len(kept)
             props[:] = kept
             dropped.append((path, removed))
+
+    policy_placeholder = None
+    if args.memory_map_root_policies:
+        maps = [(path, node) for path, node in walk(tree) if path == '/chosen/memory-map']
+        if not maps:
+            raise SystemExit('--memory-map-root-policies: /chosen/memory-map not found')
+        _path, (props, _children) = maps[0]
+        keys = {key for key, _ in props}
+        if 'RootPolicies' in keys:
+            policy_placeholder = 'already present'
+        else:
+            props.append(('RootPolicies', bytes(16)))
+            policy_placeholder = 'added (16 zero bytes)'
 
     encoded = ads.enc_node(tree)
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -165,6 +182,8 @@ def main() -> int:
             print('UNRESOLVED ' + problem)
         return 1
     print('every node with interrupts resolves to an indexed controller')
+    if policy_placeholder:
+        print(f'/chosen/memory-map RootPolicies placeholder: {policy_placeholder}')
     return 0
 
 
