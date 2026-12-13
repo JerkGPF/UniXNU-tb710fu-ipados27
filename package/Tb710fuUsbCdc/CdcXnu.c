@@ -178,17 +178,33 @@ static struct {
  * that names its own image costs one line and ends that. */
 #define TB710FU_CDC_IMAGE "pl22"
 
+void __attribute__((noinline)) tb710fu_cs1(void) { __asm__ volatile("" ::: "memory"); }
+void __attribute__((noinline)) tb710fu_cs2(void) { __asm__ volatile("" ::: "memory"); }
+void __attribute__((noinline)) tb710fu_cs3(void) { __asm__ volatile("" ::: "memory"); }
+void __attribute__((noinline)) tb710fu_cs4(void) { __asm__ volatile("" ::: "memory"); }
+void __attribute__((noinline)) tb710fu_cs5(void) { __asm__ volatile("" ::: "memory"); }
+void __attribute__((noinline)) tb710fu_cs6(void) { __asm__ volatile("" ::: "memory"); }
+void __attribute__((noinline)) tb710fu_cs7(void) { __asm__ volatile("" ::: "memory"); }
+void __attribute__((noinline)) tb710fu_cs8(void) { __asm__ volatile("" ::: "memory"); }
+
+/*
+ * TB710FU: this used to be (void)label, so a CDC bring-up failure produced no
+ * output at all -- cdc_log only appends to the ring, which is unreadable until
+ * the port enumerates, and that never happens when bring-up fails. Each
+ * checkpoint now calls a distinct noinline marker so the early-report reporter
+ * can print which one was last reached.
+ */
 static void cdc_checkpoint(const char *label)
 {
-    /*
-     * TB710FU: this used to be a no-op, so a CDC bring-up failure produced no
-     * output anywhere -- the transport's own ring is only readable once the
-     * port enumerates, and it never does when bring-up fails. boot_progress is
-     * live from PE_init_platform onward and draws straight to the framebuffer,
-     * which is exactly the window CDC starts in.
-     */
-    extern void boot_progress_stage(const char *message);
-    boot_progress_stage(label);
+    if (!label) return;
+    if      (label[0]=='c' && label[1]=='d' && label[2]=='c' && label[3]=='e') tb710fu_cs1(); /* cdcentry */
+    else if (label[0]=='s' && label[1]=='p' && label[2]=='m' && label[3]=='i') tb710fu_cs2(); /* spmi-apid */
+    else if (label[0]=='c' && label[1]=='l' && label[2]=='k') tb710fu_cs3();                 /* clkcheck */
+    else if (label[0]=='d' && label[1]=='m' && label[2]=='a') tb710fu_cs4();                 /* dma* */
+    else if (label[0]=='p' && label[1]=='h' && label[2]=='y') tb710fu_cs5();                 /* phy-* */
+    else if (label[0]=='d' && label[1]=='w' && label[2]=='c') tb710fu_cs6();                 /* dwcstart */
+    else if (label[0]=='s' && label[1]=='i' && label[2]=='d') tb710fu_cs7();                 /* sid* */
+    else                                                       tb710fu_cs8();                 /* cdc* 其余 */
 }
 
 static void cdc_lane_op(void *context, const char *label)
