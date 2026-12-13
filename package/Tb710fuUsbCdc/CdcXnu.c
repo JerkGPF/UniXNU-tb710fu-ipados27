@@ -2040,6 +2040,18 @@ static void cdc_worker(void *argument, wait_result_t wait_result)
 void tb710fu_cdc_start(void)
 {
     int enabled = 0;
+
+    /*
+     * TB710FU: bring the ramoops console mirror up here instead of in
+     * arm_init.c. This thread runs after arm_vm_init (so PE_state and the
+     * physical map are live) and before PE_init_iokit (which is where the boot
+     * stops), so the mirror captures the whole IOKit path. Doing it here also
+     * keeps 0040 out of arm_init.c, whose line numbers the tree's own patches
+     * keep moving. tb710fu_ramoops_init() is a no-op without ramoops=<PA>.
+     */
+    extern void tb710fu_ramoops_init(void);
+    tb710fu_ramoops_init();
+
     if (!PE_parse_boot_argn("tb710fu-cdc", &enabled, sizeof(enabled)) || !enabled) return;
     if (enabled != 1) {
         cdc_log("TB710FU CDC: tb710fu-cdc must be 0 or 1\n");
