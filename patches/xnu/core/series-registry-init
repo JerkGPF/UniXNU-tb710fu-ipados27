@@ -32,3 +32,6 @@
 # Self-test the lock at init: try-lock cannot spin, so if attachToChild still hangs
 # the lock is unusable rather than contended. The panic text names which.
 0033-tb710fu-registry-lock-selftest.patch
+# 0033 proved the lock is fine at init; the try-lock cannot spin, so what is left is
+# makeLink -- the only unobserved code in the attach path.
+0034-tb710fu-makeLink-steps.patch
