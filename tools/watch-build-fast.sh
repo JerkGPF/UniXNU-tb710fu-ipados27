@@ -4,7 +4,7 @@ set -uo pipefail
 RUN=${1:-48995908947}
 REPO=JerkGPF/UniXNU-tb710fu-ipados27
 CLEAN=/home/jerk/Projects/phoneProjects/TB710FU/repo/UniXNU-tb710fu-ipados27-clean
-OUT=$CLEAN/out/kernel-steps
+OUT=$CLEAN/out/kernel-memex
 API="https://api.github.com/repos/$REPO"
 RES="--resolve api.github.com:443:20.205.243.168"
 set -a; source /home/jerk/.workbuddy/credentials/github.env; set +a
