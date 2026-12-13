@@ -9,3 +9,13 @@
 # step5 after PLOCK: separates "per-entry lock never acquired" from "property
 # table walk after the lock" (0026 showed step1..4 all print).
 0027-tb710fu-attach-step5-after-plock.patch
+# 2026-12-13: attachToParent prints enter and never returns even though 0025/0026
+# proved the global lock is taken and released (step1..step4 all print). The
+# likely cause is that the kernel is handed firmware-reserved memory as usable:
+# this board's ADT carries /chosen/darwinboot-memory-excluded (1024 B) but nothing
+# in the iPadOS profile reads it, so the boot allocator walks into reserved ranges
+# and corrupts live IOKit objects. 0028 is the macOS baseline's handling of that
+# property (verified: applies to the iPadOS tree, all hunks succeed); 0029 adds the
+# kern.boot_payload_memory report so the next boot can show what was given back.
+0028-tb710fu-window-memory-excluded-ranges.patch
+0029-tb710fu-payload-boot-memory-report.patch
