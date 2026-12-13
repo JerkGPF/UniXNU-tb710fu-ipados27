@@ -1,0 +1,30 @@
+Subject: [PATCH] tb710fu add step5 right after PLOCK in attachToParent
+
+Reason: 0026's four markers showed step1..step4 all print, so the global lock is
+taken and released, both makeLink calls complete, and the stall is after step4 --
+which leaves two candidates inside the same block: taking the per-entry recursive
+lock (PLOCK == IORecursiveLockLock(reserved->fLock)) and the subsequent walk of
+the property table that marks collections immutable.
+
+This adds step5 immediately after PLOCK. If step5 prints, attaching succeeded and
+the hang is in the property-table walk; if it does not, the hang is inside
+lck_mtx_lock on the per-entry lock.
+
+--- a/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 08:27:11.074202284 +0800
++++ b/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 08:27:11.430791743 +0800
+@@ -2076,6 +2076,7 @@
+ void __attribute__((noinline)) tb710fu_attach_step2(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_attach_step3(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_attach_step4(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_attach_step5(void) { __asm__ volatile("" ::: "memory"); }
+ 
+ bool
+ IORegistryEntry::attachToParent( IORegistryEntry * parent,
+@@ -2127,6 +2128,7 @@
+ 
+ 	tb710fu_attach_step4();
+ 	PLOCK;
++	tb710fu_attach_step5();
+ 
+ 	// Mark any collections in the property list as immutable
+ 	OSDictionary *ptable = getPropertyTable();

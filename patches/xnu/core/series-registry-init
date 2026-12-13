@@ -6,3 +6,6 @@
 # Step markers inside attachToParent so the entry probe can name the exact step
 # where the attach stalls (WLOCK, makeLink, or the per-entry recursive lock).
 0026-tb710fu-attach-step-markers.patch
+# step5 after PLOCK: separates "per-entry lock never acquired" from "property
+# table walk after the lock" (0026 showed step1..4 all print).
+0027-tb710fu-attach-step5-after-plock.patch
