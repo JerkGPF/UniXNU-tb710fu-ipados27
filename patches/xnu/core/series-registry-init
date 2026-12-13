@@ -44,3 +44,5 @@
 # ADT verified well-formed offline; the stall is in how it is addressed. Name the
 # entry/region that SecureDTGetProperty chokes on.
 0037-tb710fu-dt-lookup-bounds.patch
+# ADT addressing verified sane by 0037; instrument the per-property loop body instead.
+0038-tb710fu-makeref-loop-steps.patch

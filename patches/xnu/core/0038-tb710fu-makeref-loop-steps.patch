@@ -1,0 +1,58 @@
+Subject: [PATCH] tb710fu add step markers inside MakeReferenceTable's property loop
+
+Reason: 0037's three bounds checks in SecureDTGetPropertyInternal all stayed silent on
+hardware, so the region is non-empty, the entry is inside it and nProperties is sane.
+SecureDTIterateProperties also returns property names normally, so the tree is readable.
+The stall must therefore be after the value is fetched, in the loop that turns each
+property into registry state -- and that loop runs once per node (207 of them), so
+which iteration stalls is unknown.
+
+Four markers bracket the loop body:
+
+  mt1 before SecureDTIterateProperties takes the next property
+  mt2 after SecureDTGetProperty returns the value
+  mt3 after OSSymbol/OSData are created for it
+  mt4 after propTable->setObject() returns (this is where a dictionary grow happens)
+
+--- a/iokit/Kernel/IODeviceTreeSupport.cpp	2026-12-13 15:49:31.730083864 +0800
++++ b/iokit/Kernel/IODeviceTreeSupport.cpp	2026-12-13 15:49:32.082874962 +0800
+@@ -418,6 +418,11 @@
+ }
+ 
+ static IORegistryEntry *
++void __attribute__((noinline)) tb710fu_mt1(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_mt2(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_mt3(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_mt4(void) { __asm__ volatile("" ::: "memory"); }
++
+ MakeReferenceTable( DTEntry dtEntry, bool copy )
+ {
+ 	IORegistryEntry             *regEntry;
+@@ -446,9 +451,11 @@
+ 		propTable = regEntry->getPropertyTable();
+ 
+ 		while (kSuccess == SecureDTIterateProperties( &dtIter, &name)) {
++			tb710fu_mt1();
+ 			if (kSuccess != SecureDTGetProperty( dtEntry, name, &prop, &propSize )) {
+ 				continue;
+ 			}
++			tb710fu_mt2();
+ 
+ 			if (copy) {
+ 				nameKey = OSSymbol::withCString(name);
+@@ -460,6 +467,7 @@
+ 				 * will catch any write attempts. */
+ 				data = OSData::withBytesNoCopy((void**)(uintptr_t)prop, propSize);
+ 			}
++			tb710fu_mt3();
+ 			assert( nameKey && data );
+ 
+ #if DEVELOPMENT || DEBUG
+@@ -471,6 +479,7 @@
+ #endif
+ 
+ 			propTable->setObject( nameKey, data);
++			tb710fu_mt4();
+ 			data->release();
+ 			nameKey->release();
+ 
