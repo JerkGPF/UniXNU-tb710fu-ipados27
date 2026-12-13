@@ -280,6 +280,11 @@ kernel_args = [
   "use_contiguous_hint=0",
   "native-source-storage=1",
   "tb710fu-cdc=1",
+  # ramoops: mirror the console into the stock Android ramoops console zone
+  # (DT ramoops_region 0xac300000; dmesg 0x40000, then console 0x40000 at
+  # 0xac340000). A hang resets after 120 s, keeping the ring for a later dump.
+  "ramoops=0xac340000",
+  "ramoops_reset_after=120",
   "smp=1",
   "armcpu-spi-ipi=1",
   "armcpu-self-ipi=1",

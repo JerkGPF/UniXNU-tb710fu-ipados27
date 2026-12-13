@@ -48,3 +48,6 @@
 0038-tb710fu-makeref-loop-steps.patch
 # setObject succeeded (mt4); mark the release/branch tail of the same loop body.
 0039-tb710fu-makeref-tail-steps.patch
+# Console mirrored into the ramoops zone: a one-line reporter cannot show history, so
+# a hang needs a persistent ring that survives a reset.
+0040-tb710fu-ramoops-console.patch
