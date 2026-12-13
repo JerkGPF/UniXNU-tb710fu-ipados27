@@ -1,0 +1,129 @@
+Subject: [PATCH] tb710fu mark the remaining blind spots: makeLink tail and IODeviceTreeAlloc close
+
+Reason: 26 probes restored on hardware; the last marker is link_step3. Because
+MakeReferenceTable runs once per node over 207 nodes and makeLink is called four times
+per attach, the same markers recur and the one-line reporter only keeps the last one
+reached -- so "last marker" is not the stalled instruction. Two regions still have no
+markers at all:
+
+1) makeLink, right after link_step3 and the sole remaining statement
+   reserved->fRegistryEntryParentGenerationCount++:
+
+   io_step4  after link_step3, before the pointer store
+   (if the boot stops with link_step3 last and io_step4 never prints, the store hangs)
+
+2) IORegistryEntry::IODeviceTreeAlloc, the whole close-out after the per-node loop:
+
+   io1  root MakeReferenceTable returned
+   io2  child MakeReferenceTable returned (before attachToParent)
+   io3  child attachToParent returned
+   io4  AddPHandle returned
+   io5  node loop finished
+   io6  root attached to the registry root
+   io7  interrupt-sharing map loop finished
+   io8  allInts released
+   io9  just before return parent
+
+One CI run covers every remaining unobserved statement on the path to ConfigureIOKit.
+Definitions are emitted at file top (io1..io9) and next to link_step3 (io_step4) so
+each is declared before use. Verified with git apply --check against the full chain.
+
+diff --git a/iokit/Kernel/IODeviceTreeSupport.cpp b/iokit/Kernel/IODeviceTreeSupport.cpp
+index 683c1a6..740dfcd 100644
+--- a/iokit/Kernel/IODeviceTreeSupport.cpp
++++ b/iokit/Kernel/IODeviceTreeSupport.cpp
+@@ -1,3 +1,13 @@
++void __attribute__((noinline)) tb710fu_io1(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io2(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io3(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io4(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io5(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io6(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io7(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io8(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io9(void) { __asm__ volatile("" ::: "memory"); }
++
+ /*
+  * Copyright (c) 1998-2006 Apple Computer, Inc. All rights reserved.
+  *
+@@ -194,6 +204,7 @@ IODeviceTreeAlloc( void * dtTop )
+ 	freeDT = foundDTNode && !SecureDTIsLockedDown();
+ 
+ 	parent = MakeReferenceTable((DTEntry)dtTop, freeDT );
++	tb710fu_io1();
+ 
+ 	stack = OSArray::withObjects((const OSObject **) &parent, 1, 10 );
+ 	SecureDTInitEntryIterator((DTEntry)dtTop, &iter );
+@@ -205,9 +216,12 @@ IODeviceTreeAlloc( void * dtTop )
+ 
+ 		while (kSuccess == SecureDTIterateEntries( &iter, &dtChild)) {
+ 			child = MakeReferenceTable( dtChild, freeDT );
++			tb710fu_io2();
+ 			child->attachToParent( parent, gIODTPlane);
++			tb710fu_io3();
+ 
+ 			AddPHandle( child );
++			tb710fu_io4();
+ 			// E.g. exp=sgx:3 or exp=sgx:3,5
+ 			if ((found = strnstr(exBootArg, child->getName(), sizeof(exBootArg)))) {
+ 				child->setProperty(gIOExclaveAssignedKey, kOSBooleanTrue);
+@@ -236,6 +250,7 @@ IODeviceTreeAlloc( void * dtTop )
+ 	} while (stack->getCount()
+ 	    && (kSuccess == SecureDTExitEntry( &iter, &dtChild)));
+ 
++	tb710fu_io5();
+ 	stack->release();
+ 	assert(kSuccess != SecureDTExitEntry(&iter, &dtChild));
+ 
+@@ -249,6 +264,7 @@ IODeviceTreeAlloc( void * dtTop )
+ 
+ 	// attach tree to meta root
+ 	parent->attachToParent( IORegistryEntry::getRegistryRoot(), gIODTPlane);
++	tb710fu_io6();
+ 	parent->release();
+ 
+ 	if (freeDT) {
+@@ -280,6 +296,7 @@ IODeviceTreeAlloc( void * dtTop )
+ 			}
+ 		}
+ 		regIter->release();
++	tb710fu_io7();
+ 	}
+ 
+ #if IODTSUPPORTDEBUG
+@@ -305,6 +322,7 @@ IODeviceTreeAlloc( void * dtTop )
+ #endif
+ 
+ 	allInts->release();
++	tb710fu_io8();
+ 
+ 	if (intMap) {
+ 		// set a key in the root to indicate we found NW interrupt mapping
+@@ -312,6 +330,7 @@ IODeviceTreeAlloc( void * dtTop )
+ 		    (OSObject *) gIODTNWInterruptMappingKey );
+ 	}
+ 
++	tb710fu_io9();
+ 	return parent;
+ }
+ #endif
+diff --git a/iokit/Kernel/IORegistryEntry.cpp b/iokit/Kernel/IORegistryEntry.cpp
+index 483b459..8ac6997 100644
+--- a/iokit/Kernel/IORegistryEntry.cpp
++++ b/iokit/Kernel/IORegistryEntry.cpp
+@@ -1750,6 +1750,7 @@ IORegistryEntry::arrayMember( OSArray * set,
+ void __attribute__((noinline)) tb710fu_link_step1(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_link_step2(void) { __asm__ volatile("" ::: "memory"); }
+ void __attribute__((noinline)) tb710fu_link_step3(void) { __asm__ volatile("" ::: "memory"); }
++void __attribute__((noinline)) tb710fu_io_step4(void) { __asm__ volatile("" ::: "memory"); }
+ 
+ bool
+ IORegistryEntry::makeLink( IORegistryEntry * to,
+@@ -1778,6 +1779,7 @@ IORegistryEntry::makeLink( IORegistryEntry * to,
+ 		}
+ 	}
+ 	tb710fu_link_step3();
++	tb710fu_io_step4();
+ 
+ 	if (kParentSetIndex == relation) {
+ 		reserved->fRegistryEntryParentGenerationCount++;

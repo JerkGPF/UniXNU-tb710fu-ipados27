@@ -51,3 +51,7 @@
 # Console mirrored into the ramoops zone: a one-line reporter cannot show history, so
 # a hang needs a persistent ring that survives a reset.
 0040-tb710fu-ramoops-console.patch
+# 26 probes restored; last marker link_step3. Cover the two regions with no markers:
+# makeLink's tail (io_step4, after the pointer store) and IODeviceTreeAlloc's close-out
+# (io1..io9). One build covers every remaining statement before ConfigureIOKit.
+0041-tb710fu-alloc-tail-steps.patch
