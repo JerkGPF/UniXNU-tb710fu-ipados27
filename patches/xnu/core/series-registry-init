@@ -22,3 +22,7 @@
 # step6/7/8 after PLOCK: step1..step5 all print on hardware, so the stall is the
 # property-table walk or the second WLOCK inside attachToChild.
 0030-tb710fu-attach-step6-8.patch
+# Surface the real failure: step1..step8 pass and the stall is inside
+# attachToChild, i.e. the SECOND take of gIORegistryLock. That is what an unusable
+# lock looks like when lck_grp_alloc_init/lck_attr_alloc_init returned NULL.
+0031-tb710fu-registry-lock-alloc-guard.patch

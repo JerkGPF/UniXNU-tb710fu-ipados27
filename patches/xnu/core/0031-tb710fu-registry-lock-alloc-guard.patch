@@ -1,0 +1,33 @@
+Subject: [PATCH] tb710fu make an IORegistry lock allocation failure visible
+
+Reason: hardware with 0026/0027/0030 shows step1..step8 all printing and the
+stall inside attachToChild, whose first statement takes gIORegistryLock a second
+time. The first take succeeds in attachToParent (step2), so the lock is never
+released properly -- which is what happens when lck_grp_alloc_init or
+lck_attr_alloc_init returned NULL and lck_rw_init silently produced an unusable
+lock. Both helpers return NULL instead of failing loudly, and the assert that
+follows only covers gRegistryRoot and gIORegistryPlanes.
+
+This turns that silent failure into a panic at the only place where the outcome
+can still be attributed to the lock rather than to the attach path.
+
+--- a/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 11:38:17.124512449 +0800
++++ b/iokit/Kernel/IORegistryEntry.cpp	2026-12-13 11:38:35.880451218 +0800
+@@ -152,6 +152,17 @@
+ 		gIORegistryLockAttr = lck_attr_alloc_init();
+ 		lck_attr_rw_shared_priority(gIORegistryLockAttr);
+ 		lck_rw_init( &gIORegistryLock, gIORegistryLockGrp, gIORegistryLockAttr);
++		/*
++		 * TB710FU: lck_grp_alloc_init/lck_attr_alloc_init return NULL when their
++		 * zones are not yet ready, and lck_rw_init then leaves an unusable lock
++		 * without reporting it. attachToParent takes this lock and attachToChild
++		 * takes it a second time, so an unusable lock shows up only as a hang
++		 * inside attachToChild. Make the allocation failure visible.
++		 */
++		if (!gIORegistryLockGrp || !gIORegistryLockAttr) {
++			panic("tb710fu: IORegistry lock grp/attr alloc failed grp=%p attr=%p",
++			    gIORegistryLockGrp, gIORegistryLockAttr);
++		}
+ 
+ 		gRegistryRoot = new IORegistryEntry;
+ 		gIORegistryPlanes = OSDictionary::withCapacity( 1 );
