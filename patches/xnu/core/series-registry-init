@@ -38,3 +38,6 @@
 # IOKit reaches makeLink's last marker and stops on a plain pointer store, which
 # only hangs if the memory is not normally accessible. Probe the heap before use.
 0035-tb710fu-heap-writability-probe.patch
+# Memory, the lock and makeLink are all ruled out; instrument attachToChild's own body
+# completely in one pass (7 markers) instead of one point per build.
+0036-tb710fu-attachToChild-steps.patch

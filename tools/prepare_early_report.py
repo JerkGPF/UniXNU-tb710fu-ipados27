@@ -97,6 +97,8 @@ def main():
     # kernel is deliberate and never accidental. Every hook point is re-verified
     # below regardless of which input is used.
     allowed = {
+        '0b63a159b7df965aa1db369acc76afbd796b18a2fddbe4b79c7eda7b6849d4e7',  # 0035 heap-probe kernel
+        '25163714496f687a5d1d90d3d937f2a47c34f06821f4e54033bab15e4b036fd3',  # 0034 makeLink markers kernel
         '257353f0a58e3143b13513d2f5962a7185f32692eb8f77bfcd81621af5c8fd0b',  # 0032 try-lock kernel
         '7fe2dd2fa0ec1053a9d163b2ce6d38a60310799d1fc563d67c0c5f531aa26974',  # step6/7/8 kernel
         '782645fc932a290038845e29eb1ac657a515983ac3eab7b3b2f2f4ab8822f3fd',  # 0025+0026+0027+0028+0029 kernel
