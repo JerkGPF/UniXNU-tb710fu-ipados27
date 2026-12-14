@@ -46,3 +46,8 @@
 # Every dPAC check traps on this platform; disable the keys so pac*/aut* are NOPs
 # instead of patching each site (IPC release path, see 0046 for the evidence).
 0047-tb710fu-pac-keys-off.patch
+# The prelinker redirects calls from the original iPadOS kexts into kernel functions this
+# build does not export; this turns that stub from a panic into a log line plus a 0
+# return, so the boot past it is visible in the UFS log (see the header of 0046 for the
+# same reasoning applied to the dPAC checks).
+0048-tb710fu-fileset-stub-return.patch
