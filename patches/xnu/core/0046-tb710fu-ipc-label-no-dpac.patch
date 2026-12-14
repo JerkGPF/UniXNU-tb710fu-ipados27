@@ -1,30 +1,31 @@
-Subject: [PATCH] tb710fu drop the dPAC check on IPC object labels
+Subject: [PATCH] tb710fu drop the dPAC checks on IPC object labels and space policies
 
-Reason: every IPC port teardown traps with
+Reason: every port teardown traps with
 
     PAC failure from kernel with DA key while authing x16
 
-on two paths:
+on three paths:
 
     thread_terminate_self -> ipc_thread_disable -> ipc_kobject_disable
-        -> ipc_kobject_disable_locked      (label auth, +0x38)
+        -> ipc_kobject_disable_locked                       (ipc_object label)
     thread_deallocate_complete -> ipc_thread_terminate
-        -> ipc_kobject_dealloc_port_and_unlock -> ipc_port_destroy  (+0x1ec)
+        -> ipc_kobject_dealloc_port_and_unlock
+        -> ipc_port_destroy                                 (ipc_object label)
+    ipc_port_destroy+0xe0                                   (ipc_space.is_policy)
 
-The label pointer in struct ipc_object is dPACed with a discriminator built
-from the object address and its io_bits, signed when the port is created and
-authenticated when it is destroyed. On this platform the authentication never
-succeeds, and the instruction traps, so a kernel thread cannot be released at
-all (boot stops as soon as the first IOKit thread exits, named
-IOConfigThread_'IOResources' by the reporter).
+Both structures dPAC their pointers with a discriminator built from the object
+address and its bits, signed when the object is created and authenticated when
+it is destroyed. On this platform the authentication never succeeds and the
+instruction traps, so no kernel thread can be released at all: boot stops as
+soon as the first IOKit thread exits (the reporter names it, e.g.
+IOConfigThread_'IOResources', daemon.deferred-deallocation).
 
-osfmk/arm64/start.s runs PAC_INIT_KEY_STATE once, on the boot CPU only
-(osfmk/arm64/pac_asm.h derives the set from CNTPCT and stores it in
-native_pac_keys); Apple's iBoot seeds the same set on every core. Until that
-matches, keep the label pointer and strip the signature instead of checking
-it. The pointers are kernel heap addresses this kernel wrote itself, and the
-image is a bring-up artifact signed with testkey. Revisit together with the
-per-CPU key source.
+osfmk/arm64/start.s runs PAC_INIT_KEY_STATE once, on the boot CPU only, and
+derives the set from CNTPCT into native_pac_keys; Apple's iBoot seeds the same
+set on every core. Until that matches, keep the pointers and strip the
+signatures instead of checking them. They are kernel heap addresses this
+kernel wrote itself, and the image is a bring-up artifact signed with testkey.
+Revisit together with the per-CPU key source.
 
 ---
 --- a/osfmk/ipc/ipc_object.h
@@ -66,3 +67,28 @@ per-CPU key source.
  }
  
  __attribute__((always_inline))
+--- a/osfmk/ipc/ipc_space.h
++++ b/osfmk/ipc/ipc_space.h
+@@ -175,19 +175,14 @@
+ {
+ 	unsigned long policy = is->is_policy;
+ 
+-	return (ipc_space_policy_t)(unsigned long)ptrauth_auth_data(
+-		__unsafe_forge_single(void *, policy),
+-		ptrauth_key_process_independent_data,
+-		ipc_space_policy_discriminator(is));
++	/* tb710fu: see __io_label_validate(); the signature is stripped, not checked. */
++	return (ipc_space_policy_t)policy;
+ }
+ 
+ static inline void
+ ipc_space_set_policy(ipc_space_t is, ipc_space_policy_t policy)
+ {
+-	is->is_policy = (unsigned long)ptrauth_sign_unauthenticated(
+-		(void *)(unsigned long)policy,
+-		ptrauth_key_process_independent_data,
+-		ipc_space_policy_discriminator(is));
++	is->is_policy = (unsigned long)policy;
+ }
+ 
+ static inline bool

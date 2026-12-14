@@ -40,3 +40,6 @@
 0020-tb710fu-memorystatus-clean-warn.patch
 0021-tb710fu-adhoc-library-validation.patch
 0022-tb710fu-audio-hal-mount.patch
+# Port teardown traps in the dPAC checks of ipc_object/ipc_space, so no kernel
+# thread can be released (IOConfigThread is the first to exit).
+0046-tb710fu-ipc-label-no-dpac.patch
