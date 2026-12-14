@@ -1,0 +1,68 @@
+Subject: [PATCH] tb710fu drop the dPAC check on IPC object labels
+
+Reason: every IPC port teardown traps with
+
+    PAC failure from kernel with DA key while authing x16
+
+on two paths:
+
+    thread_terminate_self -> ipc_thread_disable -> ipc_kobject_disable
+        -> ipc_kobject_disable_locked      (label auth, +0x38)
+    thread_deallocate_complete -> ipc_thread_terminate
+        -> ipc_kobject_dealloc_port_and_unlock -> ipc_port_destroy  (+0x1ec)
+
+The label pointer in struct ipc_object is dPACed with a discriminator built
+from the object address and its io_bits, signed when the port is created and
+authenticated when it is destroyed. On this platform the authentication never
+succeeds, and the instruction traps, so a kernel thread cannot be released at
+all (boot stops as soon as the first IOKit thread exits, named
+IOConfigThread_'IOResources' by the reporter).
+
+osfmk/arm64/start.s runs PAC_INIT_KEY_STATE once, on the boot CPU only
+(osfmk/arm64/pac_asm.h derives the set from CNTPCT and stores it in
+native_pac_keys); Apple's iBoot seeds the same set on every core. Until that
+matches, keep the label pointer and strip the signature instead of checking
+it. The pointers are kernel heap addresses this kernel wrote itself, and the
+image is a bring-up artifact signed with testkey. Revisit together with the
+per-CPU key source.
+
+---
+--- a/osfmk/ipc/ipc_object.h
++++ b/osfmk/ipc/ipc_object.h
+@@ -393,10 +393,19 @@
+ 		io->io_label_lock = true;
+ 	}
+ 
+-	label.iol_pointer = ptrauth_auth_data(label.iol_pointer,
+-	    ptrauth_key_process_independent_data,
+-	    ptrauth_blend_discriminator(io, (uint32_t)(label.io_bits +
+-	    ptrauth_string_discriminator("ipc_object.iol_pointer"))));
++	/* tb710fu: every IPC object label fails this dPAC authentication on this
++	 * platform (the first port teardown traps inside ipc_port_destroy /
++	 * ipc_kobject_disable with "PAC failure while authing x16"), so the
++	 * signature is stripped instead of checked. The pointers are kernel heap
++	 * addresses this kernel wrote itself and the image is signed with testkey.
++	 * Revisit when the key source matches Apple's iBoot-provided keys. */
++	if (label.iol_pointer) {
++		uintptr_t pointer = (uintptr_t)label.iol_pointer & 0x0000FFFFFFFFFFFFULL;
++		if (pointer & 0x0000800000000000ULL) {
++			pointer |= 0xFFFF000000000000ULL;
++		}
++		label.iol_pointer = (void *)pointer;
++	}
+ 
+ #if __has_feature(ptrauth_calls)
+ 	/*
+@@ -446,10 +455,8 @@
+ 	atomic_store_explicit(os_cast_to_atomic_pointer(&io->io_bits),
+ 	    label.io_bits, memory_order_relaxed);
+ 
+-	io->iol_pointer = ptrauth_sign_unauthenticated(label.iol_pointer,
+-	    ptrauth_key_process_independent_data,
+-	    ptrauth_blend_discriminator(io, (uint32_t)(label.io_bits +
+-	    ptrauth_string_discriminator("ipc_object.iol_pointer"))));
++	/* tb710fu: see __io_label_validate(); the signature is not applied. */
++	io->iol_pointer = (void *)label.iol_pointer;
+ }
+ 
+ __attribute__((always_inline))

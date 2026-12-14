@@ -59,3 +59,6 @@
 # the loop head report the node name, so the next boot names the exact node whose
 # interrupt mapping (the first phandle consumer in the kernel) stalls.
 0042-tb710fu-interrupt-map-steps.patch
+# Every port teardown traps in the dPAC check of struct ipc_object labels, so a
+# kernel thread cannot be released at all (IOConfigThread is the first to exit).
+0046-tb710fu-ipc-label-no-dpac.patch
