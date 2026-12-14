@@ -2190,7 +2190,7 @@ static bool vrootCacheReady ()
 // Read the table object at `lba` in pieces through `buffer` (kDataMax bytes) and hash it as a whole into `whole` (the digest the
 // signed header carries, as vr_open checks it). Optionally hash each 4096-byte page into `pageHashes` and the policy envelope
 // (signed header `header`, then the table) into `envelope`. Every digest is taken from the same bytes of one read.
-static bool hashPolicyTable (uint64_t lba, uint64_t hashBytes, uint8_t *buffer, uint8_t *pageHashes,
+static bool hashPolicyTable (uint64_t lba, uint64_t hashBytes, uint8_t *buffer, uint64_t bufferBytes, uint8_t *pageHashes,
                              const uint8_t *header, uint8_t whole[32], uint8_t *envelope = nullptr)
 {
   SHA256_CTX table;
@@ -2200,9 +2200,12 @@ static bool hashPolicyTable (uint64_t lba, uint64_t hashBytes, uint8_t *buffer, 
     SHA384_Init (&outer);
     SHA384_Update (&outer, header, VR_HEADER_BYTES + VR_SIGNATURE_BYTES);
   }
+  // Never read more than `buffer` holds. A kDataMax-sized read into the 32 KiB gScratch overran it into gSlotLock
+  // in .bss, and the next slot take locked a pointer taken from the table bytes (kernel data abort in lck_mtx_lock).
+  const uint64_t chunkMax = bufferBytes < kDataMax ? bufferBytes : kDataMax;
   for (uint64_t done = 0, page = 0; done < hashBytes;) {
     const uint64_t left = hashBytes - done;
-    const uint32_t blocks = static_cast<uint32_t> (left >= kDataMax ? kDataMax / 4096 : (left + 4095) / 4096);
+    const uint32_t blocks = static_cast<uint32_t> (left >= chunkMax ? chunkMax / 4096 : (left + 4095) / 4096);
     if (hostRead4k (0, lba, blocks, buffer) != kIOReturnSuccess) return false;
     const uint64_t take = left < blocks * 4096ULL ? left : blocks * 4096ULL;
     SHA256_Update (&table, buffer, take);
@@ -2267,7 +2270,7 @@ bool NativeUfsBlock::configureCachedTable (const uint8_t *manifest, uint64_t has
   gRootDiagnostic.stage = "policy table object read";
   uint8_t *pageHashes = reinterpret_cast<uint8_t *> (tableHashStorage);
   uint8_t digest[32];
-  if (!hashPolicyTable (lba, hashBytes, gScratch, pageHashes, nullptr, digest)) return false;
+  if (!hashPolicyTable (lba, hashBytes, gScratch, sizeof (gScratch), pageHashes, nullptr, digest)) return false;
   gRootDiagnostic.stage = "owner signature and hash table";
   if (!vrootSame (digest, header + 88, 32)) {
     gRootDiagnostic.verify = VR_HASH_TABLE;
@@ -2384,7 +2387,7 @@ bool NativeUfsBlock::cachedEnvelopeDigest (uint8_t out[48])
     if (!buffer) return false;
     uint8_t whole[32], envelope[48];
     const uint8_t *header = reinterpret_cast<const uint8_t *> (verifiedStorage);
-    const bool ok = hashPolicyTable (table.firstLba, table.tableBytes, buffer, nullptr, header, whole, envelope) &&
+    const bool ok = hashPolicyTable (table.firstLba, table.tableBytes, buffer, kDataMax, nullptr, header, whole, envelope) &&
                     vrootSame (whole, header + 88, 32);
     IOFreeData (buffer, kDataMax);
     if (!ok) return false;
