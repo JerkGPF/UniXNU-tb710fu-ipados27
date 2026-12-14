@@ -1,19 +1,21 @@
 --- a/osfmk/kern/debug.c
 +++ b/osfmk/kern/debug.c
-@@ -2581,11 +2581,19 @@
- /*
+@@ -2582,10 +2582,22 @@
   * Target of original kext calls into kernel functions this kernel does not have (fileset emission
   * redirects them here). The return address is the call site in the original component.
-+ *
-+ * TB710FU: panicking here hides every later boot stage. The console is only readable
-+ * through the UFS log, and the panic path does not commit that log, so the only
-+ * evidence a stuck step produces is "the log ends here". Print the call site and the
-+ * two arguments instead, and continue with 0 (the not-found/denied value for the
-+ * sites recorded in kernel.json stubbed[]). AMFI has exactly one such site and takes
-+ * it while exec'ing /sbin/launchd.
   */
 -__attribute__((noinline, noreturn, used))
 -void
++/*
++ * TB710FU: panicking here hides every later boot stage, so print the call site and the
++ * two arguments and continue with 0 (the not-found/denied value for the sites recorded
++ * in kernel.json stubbed[]). The UFS log writer only writes once every two seconds, so
++ * the line is flushed explicitly: without it a boot that stops between two rounds keeps
++ * the ring in RAM and the log ends at the last committed round (p88: rounds=1).
++ * AMFI has exactly one such site and takes it while exec'ing /sbin/launchd.
++ */
++extern void boot_log_panic_flush(void) __attribute__((weak_import));
++
 +__attribute__((noinline, used))
 +uint64_t
  unixnu_fileset_unmapped(uint64_t arg0, uint64_t arg1)
@@ -22,5 +24,6 @@
 -	    __builtin_ptrauth_strip(__builtin_return_address(0), 0), arg0, arg1);
 +	printf("fileset-stub caller=0x%llx x0=0x%llx x1=0x%llx returning 0\n",
 +	    (uint64_t)__builtin_ptrauth_strip(__builtin_return_address(0), 0), arg0, arg1);
++	if (&boot_log_panic_flush) boot_log_panic_flush();
 +	return 0;
  }
