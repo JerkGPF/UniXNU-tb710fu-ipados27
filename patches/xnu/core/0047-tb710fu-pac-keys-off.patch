@@ -1,0 +1,59 @@
+Subject: [PATCH] tb710fu keep the PAC key-enable bits clear (all dPAC checks become NOPs)
+
+Reason: the IPC release path traps in four different dPAC checks so far
+(ipc_object label, ipc_space.is_policy, ipc_port.ip_kobject, and a fourth
+field at port+96 cleared with a paired pacda), and each fix only uncovers the
+next one: thread_deallocate_complete -> ipc_thread_terminate ->
+ipc_kobject_dealloc_port_and_unlock -> ipc_port_destroy. Nothing can be
+released, so the machine panics as soon as any kernel daemon exits.
+
+All of them sign when the object is created and authenticate when it is
+destroyed with a discriminator built from mutable object bits. On this
+platform the authentication never succeeds. Rather than strip every site,
+clear the key-enable bits: ARM says that with SCTLR_ELx.{EnIA,EnIB,EnDA,EnDB}
+clear the pac*/aut* instructions do not check, so the whole class of traps
+disappears at once.
+
+Three places enable them: SCTLR_PAC_KEYS_DEFAULT (proc_reg.h), the EL0 vector
+that re-enables them for arm64 threads, and the ERET path that clears them.
+All three are neutralised here. The key registers are still loaded by
+PAC_INIT_KEY_STATE, they are simply not enabled.
+
+This is a bring-up decision for a testkey-signed port and must be revisited
+together with the per-CPU key source.
+---
+--- a/osfmk/arm64/proc_reg.h
++++ b/osfmk/arm64/proc_reg.h
+@@ -739,7 +739,11 @@
+ #endif
+ 
+ #if   HAS_APPLE_PAC
+-#define SCTLR_PAC_KEYS_DEFAULT  SCTLR_PAC_KEYS_ENABLED
++/* tb710fu bring-up: the dPAC checks of IPC objects/space/kobjects never verify on
++ * this platform (see patches/xnu/core/0046), and each one traps the kernel. With
++ * the key-enable bits clear, pac*/aut* are architecturally NOPs, so the whole
++ * class is disabled instead of patched site by site. */
++#define SCTLR_PAC_KEYS_DEFAULT  0
+ #else /* !HAS_APPLE_PAC */
+ #define SCTLR_PAC_KEYS_DEFAULT  0
+ #endif
+--- a/osfmk/arm64/locore.s
++++ b/osfmk/arm64/locore.s
+@@ -915,7 +915,7 @@
+ 	 */
+ 	mrs		x0, SCTLR_EL1
+ 	tbnz	x0, #SCTLR_PACIA_ENABLED_SHIFT, Lel0_jop_keys_on_\@
+-	MOV64	x1, SCTLR_PAC_KEYS_ENABLED
++	MOV64	x1, 0				// tb710fu: keys stay off (see proc_reg.h)
+ 	orr		x0, x0, x1
+ 	msr		SCTLR_EL1, x0
+ 	isb		sy
+@@ -2083,7 +2083,7 @@
+ 	ldr		w2, [x2, TH_ARM_MACHINE_FLAGS]
+ 	tbz		w2, #ARM_MACHINE_THREAD_DISABLE_USER_JOP_SHIFT, Lskip_user_jop_keys_off
+ 	mrs		x2, SCTLR_EL1
+-	MOV64	x3, SCTLR_PAC_KEYS_ENABLED
++	MOV64	x3, 0				// tb710fu: keys stay off (see proc_reg.h)
+ 	bic		x2, x2, x3
+ 	msr		SCTLR_EL1, x2
+ #if ERET_NEEDS_ISB

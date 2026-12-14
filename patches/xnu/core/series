@@ -43,3 +43,6 @@
 # Port teardown traps in the dPAC checks of ipc_object/ipc_space, so no kernel
 # thread can be released (IOConfigThread is the first to exit).
 0046-tb710fu-ipc-label-no-dpac.patch
+# Every dPAC check traps on this platform; disable the keys so pac*/aut* are NOPs
+# instead of patching each site (IPC release path, see 0046 for the evidence).
+0047-tb710fu-pac-keys-off.patch
