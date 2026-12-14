@@ -107,7 +107,15 @@ jobs:
           # llvm is keg-only: build-sheng-source-storage.py needs llvm-objcopy at
           # /opt/homebrew/opt/llvm/bin, and $GITHUB_PATH only affects later steps,
           # so also export PATH here.
-          brew install mtools zstd llvm blacktop/tap/ipsw
+          # Homebrew on the hosted runner fails transiently (two consecutive runs
+          # stopped in this step on 2026-12-14 with no kernel work done), so retry
+          # the install instead of burning a whole run on a package-manager hiccup.
+          for attempt in 1 2 3; do
+            if brew install mtools zstd llvm blacktop/tap/ipsw; then break; fi
+            echo "brew install failed (attempt $attempt/3), retrying in 20s"
+            brew update-reset >/dev/null 2>&1 || true
+            sleep 20
+          done
           echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
           for t in python3 mformat mcopy zstd ipsw llvm-objcopy; do command -v "$t" || exit 1; done
