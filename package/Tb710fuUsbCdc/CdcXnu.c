@@ -41,6 +41,8 @@ extern void tb710fu_dump_procs(void)
  * port alive. */
 extern void tb710fu_gop_display_report(void)
     __attribute__((weak_import));
+extern int tb710fu_panel_switch_hz(unsigned targetHz)
+    __attribute__((weak_import));
 extern void tb710fu_gop_frame_command(const char *arg, void (*emit)(const char *, size_t))
     __attribute__((weak_import));
 /* Interactive shell verbs. They live in BootWatchdogPolicy.c, which is built
@@ -65,6 +67,8 @@ extern int tb710fu_shell_threads(const char *args)
 extern void tb710fu_ioreg_dump(const char *filter)
     __attribute__((weak_import));
 extern void tb710fu_iris_inspect_smmu(uintptr_t base, void (*log)(const char *, ...))
+    __attribute__((weak_import));
+extern unsigned tb710fu_iris33_report(char *dst, size_t size)
     __attribute__((weak_import));
 /* Display bring-up lives in the GopDisplay archive. It never runs on the poll
  * thread: the worker spawns a separate thread for it only once the host has
@@ -132,6 +136,7 @@ struct tb710fu_cdc_xnu {
 };
 
 static struct tb710fu_cdc_xnu gCdc;
+static uint32_t gUsb3LdoAddress;
 
 vm_offset_t tb710fu_cdc_smmu_va(void)
 {
@@ -176,35 +181,11 @@ static struct {
 /* Bump this literal on every build. Three boots were already spent
  * reverse-identifying a photographed frame by grepping kernel strings; a frame
  * that names its own image costs one line and ends that. */
-#define TB710FU_CDC_IMAGE "pl22"
+#define TB710FU_CDC_IMAGE "cdc-return-2"
 
-void __attribute__((noinline)) tb710fu_cs1(void) { __asm__ volatile("" ::: "memory"); }
-void __attribute__((noinline)) tb710fu_cs2(void) { __asm__ volatile("" ::: "memory"); }
-void __attribute__((noinline)) tb710fu_cs3(void) { __asm__ volatile("" ::: "memory"); }
-void __attribute__((noinline)) tb710fu_cs4(void) { __asm__ volatile("" ::: "memory"); }
-void __attribute__((noinline)) tb710fu_cs5(void) { __asm__ volatile("" ::: "memory"); }
-void __attribute__((noinline)) tb710fu_cs6(void) { __asm__ volatile("" ::: "memory"); }
-void __attribute__((noinline)) tb710fu_cs7(void) { __asm__ volatile("" ::: "memory"); }
-void __attribute__((noinline)) tb710fu_cs8(void) { __asm__ volatile("" ::: "memory"); }
-
-/*
- * TB710FU: this used to be (void)label, so a CDC bring-up failure produced no
- * output at all -- cdc_log only appends to the ring, which is unreadable until
- * the port enumerates, and that never happens when bring-up fails. Each
- * checkpoint now calls a distinct noinline marker so the early-report reporter
- * can print which one was last reached.
- */
 static void cdc_checkpoint(const char *label)
 {
-    if (!label) return;
-    if      (label[0]=='c' && label[1]=='d' && label[2]=='c' && label[3]=='e') tb710fu_cs1(); /* cdcentry */
-    else if (label[0]=='s' && label[1]=='p' && label[2]=='m' && label[3]=='i') tb710fu_cs2(); /* spmi-apid */
-    else if (label[0]=='c' && label[1]=='l' && label[2]=='k') tb710fu_cs3();                 /* clkcheck */
-    else if (label[0]=='d' && label[1]=='m' && label[2]=='a') tb710fu_cs4();                 /* dma* */
-    else if (label[0]=='p' && label[1]=='h' && label[2]=='y') tb710fu_cs5();                 /* phy-* */
-    else if (label[0]=='d' && label[1]=='w' && label[2]=='c') tb710fu_cs6();                 /* dwcstart */
-    else if (label[0]=='s' && label[1]=='i' && label[2]=='d') tb710fu_cs7();                 /* sid* */
-    else                                                       tb710fu_cs8();                 /* cdc* 其余 */
+    (void)label;
 }
 
 static void cdc_lane_op(void *context, const char *label)
@@ -387,6 +368,10 @@ static int cdc_power_rails(struct tb710fu_cdc_xnu *x)
     __asm__ volatile("dmb oshld" ::: "memory");
     const struct tb710fu_cdc_rsc_layout layout =
         tb710fu_cdc_rsc_layout(cdc_read(x->rsc, 0));
+    struct tb710fu_cdc_rpmh_resource usb3_rail;
+    if (tb710fu_cdc_cmd_db_find(db, TB710FU_USB_CMD_DB_BYTES, "ldog3", &usb3_rail) ==
+        TB710FU_CDC_RPMH_OK)
+        gUsb3LdoAddress = usb3_rail.address;
     int ok = layout.tcs_stride != 0;
     IOLock *tcs_lock = ok ? cdc_tcs_lock() : NULL;
     if (!tcs_lock) ok = 0;
@@ -1003,6 +988,28 @@ static void cdc_exec_pending_cmd(void)
          * Unlike ps this is four lines, so it cannot itself trip the preemption
          * disable timeout the ps dump sits next to. */
         cdc_log("TB710FU CDC: cmd=disp\n");
+        if (gRxArg[0] == '1' && gRxArg[1] == '4' && gRxArg[2] == '4' && gRxArg[3] == '\0') {
+            if (tb710fu_panel_switch_hz) {
+                int rc = tb710fu_panel_switch_hz(144u);
+                cdc_log("TB710FU SHELL: disp 144 rc=%d\n", rc);
+            } else {
+                cdc_log("TB710FU SHELL: disp switch unavailable\n");
+            }
+        } else if (gRxArg[0] == '1' && gRxArg[1] == '2' && gRxArg[2] == '0' && gRxArg[3] == '\0') {
+            if (tb710fu_panel_switch_hz) {
+                int rc = tb710fu_panel_switch_hz(120u);
+                cdc_log("TB710FU SHELL: disp 120 rc=%d\n", rc);
+            } else {
+                cdc_log("TB710FU SHELL: disp switch unavailable\n");
+            }
+        } else if (gRxArg[0] == '6' && gRxArg[1] == '0' && gRxArg[2] == '\0') {
+            if (tb710fu_panel_switch_hz) {
+                int rc = tb710fu_panel_switch_hz(60u);
+                cdc_log("TB710FU SHELL: disp 60 rc=%d\n", rc);
+            } else {
+                cdc_log("TB710FU SHELL: disp switch unavailable\n");
+            }
+        }
         if (tb710fu_gop_display_report) tb710fu_gop_display_report();
         else cdc_log("TB710FU SHELL: disp unavailable\n");
         return;
@@ -1104,6 +1111,11 @@ static void cdc_exec_pending_cmd(void)
             tb710fu_iris_inspect_smmu(gCdc.smmu, cdc_log);
         else
             cdc_log("TB710FU SHELL: iris unavailable\n");
+        if (tb710fu_iris33_report) {
+            char iris_buf[768];
+            if (tb710fu_iris33_report(iris_buf, sizeof(iris_buf)))
+                cdc_log("%s", iris_buf);
+        }
         return;
     } else if (cmd >= 7u && cmd <= 10u) {
         const char *arg = gRxArg[0] != '\0' ? gRxArg : NULL;
@@ -1795,6 +1807,10 @@ static void cdc_display_gate(void)
     }
 }
 
+static volatile uint32_t gCdcHostYield = 0;
+static volatile uint32_t gCdcHostPaused = 0;
+static volatile uint32_t gCdcWorkerStopped = 0;
+
 static void cdc_worker(void *argument, wait_result_t wait_result)
 {
     (void)argument;
@@ -1937,6 +1953,33 @@ static void cdc_worker(void *argument, wait_result_t wait_result)
         uint32_t last_dsts_link = cdc_read(gCdc.dwc, 0xc70c) & ((0xfu << 18) | 7u);
         uint64_t last_events = 0;
         while (gCdc.controller.running && !gCdc.controller.failed) {
+            if (__atomic_load_n(&gCdcHostYield, __ATOMIC_ACQUIRE)) {
+                struct tb710fu_dwc3_ops saved_ops = gCdc.controller.ops;
+                IOLog("TB710FU CDC: yielding dctl=%08x dsts=%08x count=%08x last=%08x\n",
+                      cdc_read(gCdc.dwc, 0xc704), cdc_read(gCdc.dwc, 0xc70c),
+                      cdc_read(gCdc.dwc, 0xc40c), gCdc.controller.last_event);
+                if (!tb710fu_dwc3_yield(&gCdc.controller)) break;
+                __atomic_store_n(&gCdcHostPaused, 1u, __ATOMIC_RELEASE);
+                thread_wakeup((event_t)&gCdcHostPaused);
+                while (__atomic_load_n(&gCdcHostYield, __ATOMIC_ACQUIRE)) {
+                    uint64_t dl;
+                    clock_interval_to_deadline(50u, NSEC_PER_MSEC, &dl);
+                    (void)assert_wait_deadline((event_t)&gCdcHostYield, THREAD_UNINT, dl);
+                    thread_block(THREAD_CONTINUE_NULL);
+                }
+                __atomic_store_n(&gCdcHostPaused, 0u, __ATOMIC_RELEASE);
+                cdc_write(gCdc.qscratch, 0x10,
+                          cdc_read(gCdc.qscratch, 0x10) | (1u << 20) | (1u << 28));
+                if (!tb710fu_dwc3_start(&gCdc.controller, &saved_ops, (uint8_t *)gCdc.dma,
+                                        gReport.dma_physical, 0x1209, 0x0001, "TB710FUCDC001"))
+                    break;
+                previous = rounds = beats = 0;
+                bus_seen = setup_seen = 0;
+                last_events = 0;
+                IOLog("TB710FU CDC: reclaimed reset=%u dsts=%08x\n",
+                      (unsigned)gCdc.controller.reset_stage, cdc_read(gCdc.dwc, 0xc70c));
+                continue;
+            }
             tb710fu_dwc3_poll(&gCdc.controller);
             if (gPendingCmd) cdc_exec_pending_cmd();
             /* Queues the display thread only when the host gate above allows it. */
@@ -2017,6 +2060,13 @@ static void cdc_worker(void *argument, wait_result_t wait_result)
             }
         }
         cdc_checkpoint("cdcstop");
+        IOLog("TB710FU CDC: worker stopped: %s yield=%u dctl=%08x dsts=%08x count=%08x last=%08x\n",
+              gCdc.controller.failure ? gCdc.controller.failure : "stopped",
+              __atomic_load_n(&gCdcHostYield, __ATOMIC_ACQUIRE),
+              cdc_read(gCdc.dwc, 0xc704), cdc_read(gCdc.dwc, 0xc70c),
+              cdc_read(gCdc.dwc, 0xc40c), gCdc.controller.last_event);
+        __atomic_store_n(&gCdcWorkerStopped, 1u, __ATOMIC_RELEASE);
+        thread_wakeup((event_t)&gCdcHostPaused);
         cdc_log("TB710FU CDC: transport stopped: %s (ev=%llu last=%08x req=%llu)\n",
                gCdc.controller.failure ? gCdc.controller.failure : "stopped",
                (unsigned long long)gCdc.controller.events,
@@ -2040,18 +2090,6 @@ static void cdc_worker(void *argument, wait_result_t wait_result)
 void tb710fu_cdc_start(void)
 {
     int enabled = 0;
-
-    /*
-     * TB710FU: bring the ramoops console mirror up here instead of in
-     * arm_init.c. This thread runs after arm_vm_init (so PE_state and the
-     * physical map are live) and before PE_init_iokit (which is where the boot
-     * stops), so the mirror captures the whole IOKit path. Doing it here also
-     * keeps 0040 out of arm_init.c, whose line numbers the tree's own patches
-     * keep moving. tb710fu_ramoops_init() is a no-op without ramoops=<PA>.
-     */
-    extern void tb710fu_ramoops_init(void);
-    tb710fu_ramoops_init();
-
     if (!PE_parse_boot_argn("tb710fu-cdc", &enabled, sizeof(enabled)) || !enabled) return;
     if (enabled != 1) {
         cdc_log("TB710FU CDC: tb710fu-cdc must be 0 or 1\n");
@@ -2105,6 +2143,69 @@ int tb710fu_cdc_owns_display(void)
     return enabled == 1 ? 1 : 0;
 }
 
+int tb710fu_cdc_hw_ready(void)
+{
+    return __atomic_load_n(&gSmmuSettled, __ATOMIC_ACQUIRE) != 0;
+}
+
+int tb710fu_cdc_smmu_info(uint32_t *slot, uint32_t *bank)
+{
+    if (!gReport.smmu_claimed) return 0;
+    if (slot) *slot = gReport.smmu_slot;
+    if (bank) *bank = gReport.smmu_bank;
+    return 1;
+}
+
+int tb710fu_cdc_yield_to_host(void)
+{
+    __atomic_store_n(&gCdcHostYield, 1u, __ATOMIC_RELEASE);
+    if (!gCdc.controller.dma) return 1;
+    for (unsigned i = 0; i < 100u; ++i) {
+        if (__atomic_load_n(&gCdcHostPaused, __ATOMIC_ACQUIRE)) return 1;
+        if (__atomic_load_n(&gCdcWorkerStopped, __ATOMIC_ACQUIRE)) {
+            IOLog("TB710FU CDC: host request rejected, worker stopped\n");
+            return 0;
+        }
+        uint64_t dl;
+        clock_interval_to_deadline(10u, NSEC_PER_MSEC, &dl);
+        (void)assert_wait_deadline((event_t)&gCdcHostPaused, THREAD_UNINT, dl);
+        thread_block(THREAD_CONTINUE_NULL);
+    }
+    return __atomic_load_n(&gCdcHostPaused, __ATOMIC_ACQUIRE) != 0;
+}
+
+int tb710fu_cdc_usb3_supply(int enable)
+{
+    if (!__atomic_load_n(&gCdcHostPaused, __ATOMIC_ACQUIRE) || !gCdc.rsc ||
+        !gUsb3LdoAddress || !tb710fu_rpmh_irq_update) return 0;
+    const struct tb710fu_cdc_rsc_layout layout =
+        tb710fu_cdc_rsc_layout(cdc_read(gCdc.rsc, 0));
+    if (!layout.tcs_stride) return 0;
+    IOLock *lock = cdc_tcs_lock();
+    if (!lock) return 0;
+    const unsigned irq_offset = 0xd00u + layout.irq_enable;
+    const uint32_t mask = 1u << 2;
+    const uint32_t previous = cdc_read(gCdc.rsc, irq_offset);
+    int ok = previous != UINT32_MAX &&
+        tb710fu_rpmh_irq_update(gCdc.rsc + irq_offset, mask, mask) != UINT32_MAX;
+    const uint32_t addresses[] = {gUsb3LdoAddress + 8u, gUsb3LdoAddress, gUsb3LdoAddress + 4u};
+    const uint32_t values[] = {7u, 880u, enable ? 1u : 0u};
+    if (ok) {
+        const unsigned first = enable ? 0u : 2u;
+        ok = cdc_rpmh_issue(&gCdc, &layout, addresses + first, values + first,
+                            3u - first, "usb3-ldog3");
+        (void)tb710fu_rpmh_irq_update(gCdc.rsc + irq_offset, mask, previous & mask);
+    }
+    IOLockUnlock(lock);
+    return ok;
+}
+
+void tb710fu_cdc_reclaim_from_host(void)
+{
+    __atomic_store_n(&gCdcHostYield, 0u, __ATOMIC_RELEASE);
+    thread_wakeup((event_t)&gCdcHostYield);
+}
+
 int tb710fu_cdc_smmu_settled(void)
 {
     return !tb710fu_cdc_owns_display() || __atomic_load_n(&gSmmuSettled, __ATOMIC_ACQUIRE);
@@ -2123,6 +2224,7 @@ int tb710fu_cdc_smmu_settled(void)
  */
 static int cdc_panic_channel_live(void)
 {
+    if (__atomic_load_n(&gCdcHostYield, __ATOMIC_ACQUIRE)) return 0;
     return gCdc.controller.dma != NULL && gCdc.controller.adopted &&
            gCdc.controller.ops.read32 != NULL && gCdc.controller.ops.write32 != NULL;
 }
