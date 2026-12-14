@@ -109,7 +109,10 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     *why = "GPT entries CRC";
     return false;
   }
-  static const char wanted[] = "userdata";
+  // This board's root image lives in the dedicated "unixnu" partition (87 GiB,
+  // created by the iPadOS repartition); the 8 GiB "userdata" partition is the
+  // Android one and cannot hold the 15.6 GiB root.
+  static const char wanted[] = "unixnu";
   bool found = false;
   for (uint32_t index = 0; index < count; index++) {
     const uint8_t *entry = gScratch + index * 128;
