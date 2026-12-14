@@ -111,8 +111,9 @@ jobs:
           # stopped in this step on 2026-12-14 with no kernel work done), so retry
           # the install instead of burning a whole run on a package-manager hiccup.
           for attempt in 1 2 3; do
-            if brew install mtools zstd llvm blacktop/tap/ipsw; then break; fi
+            if brew install mtools zstd llvm blacktop/tap/ipsw >"$RUNNER_TEMP/brew.log" 2>&1; then break; fi
             echo "brew install failed (attempt $attempt/3), retrying in 20s"
+            cat "$RUNNER_TEMP/brew.log" || true
             brew update-reset >/dev/null 2>&1 || true
             sleep 20
           done
@@ -120,6 +121,18 @@ jobs:
           export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
           for t in python3 mformat mcopy zstd ipsw llvm-objcopy; do command -v "$t" || exit 1; done
           echo "host tools OK"
+
+      # The hosted runner's Homebrew is the only external dependency that has
+      # stopped this workflow (three runs on 2026-12-14); the job log is not
+      # reachable from the build host, so the installer's own output travels as
+      # an artifact whenever this step fails.
+      - name: Upload brew log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brew-log
+          path: ${{ runner.temp }}/brew.log
+          if-no-files-found: ignore
 
       - name: Select config and fetch inputs
         working-directory: core
