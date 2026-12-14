@@ -1,0 +1,26 @@
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -2581,11 +2581,19 @@
+ /*
+  * Target of original kext calls into kernel functions this kernel does not have (fileset emission
+  * redirects them here). The return address is the call site in the original component.
++ *
++ * TB710FU: panicking here hides every later boot stage. The console is only readable
++ * through the UFS log, and the panic path does not commit that log, so the only
++ * evidence a stuck step produces is "the log ends here". Print the call site and the
++ * two arguments instead, and continue with 0 (the not-found/denied value for the
++ * sites recorded in kernel.json stubbed[]). AMFI has exactly one such site and takes
++ * it while exec'ing /sbin/launchd.
+  */
+-__attribute__((noinline, noreturn, used))
+-void
++__attribute__((noinline, used))
++uint64_t
+ unixnu_fileset_unmapped(uint64_t arg0, uint64_t arg1)
+ {
+-	panic("fileset: original component called an unmapped kernel function from %p (x0 0x%llx x1 0x%llx)",
+-	    __builtin_ptrauth_strip(__builtin_return_address(0), 0), arg0, arg1);
++	printf("fileset-stub caller=0x%llx x0=0x%llx x1=0x%llx returning 0\n",
++	    (uint64_t)__builtin_ptrauth_strip(__builtin_return_address(0), 0), arg0, arg1);
++	return 0;
+ }
