@@ -235,3 +235,30 @@ tb710fu_iris_inspect_smmu(uintptr_t base, void (*log)(const char *, ...))
  *
  * Rule for this file: stub only what no archive in the list defines. */
 
+/*
+ * Symbols the reference device repo's CdcXnu.c expects from its display
+ * components, and the two boot-progress checkpoints our own tree references
+ * from startup.o. Same rule as above: the kernel link refuses an undefined
+ * import, so this archive carries a strong definition for each.
+ */
+#include <stddef.h>
+
+void __attribute__((noinline)) tb710fu_cs1(void) { __asm__ volatile("" ::: "memory"); }
+void __attribute__((noinline)) tb710fu_cs2(void) { __asm__ volatile("" ::: "memory"); }
+
+/* Reference repo: no panel/iris provider in this build. The caller guards the
+ * call with `if (fn)` and treats a nonzero/zero result as "no report", so a
+ * failing stub keeps the transport path unchanged. */
+int tb710fu_panel_switch_hz(unsigned targetHz)
+{
+	(void)targetHz;
+	return -1;
+}
+
+unsigned tb710fu_iris33_report(char *dst, size_t size)
+{
+	if (dst && size) {
+		dst[0] = 0;
+	}
+	return 0;
+}
