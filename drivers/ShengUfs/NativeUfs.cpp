@@ -2797,6 +2797,16 @@ static void publishThread (void *, wait_result_t)
     rootDiagnosticFailure (reason);
   }
   gPendingProvider->release ();  // Balanced with successful thread dispatch.
+  // Never return from here. thread_terminate_self() tears down this thread's
+  // IKOT_THREAD_CONTROL port, and that teardown authenticates the port label
+  // against the port's current io_bits; on this kernel the authentication
+  // fails (PAC failure with the DA key while authing x16, inside
+  // ipc_kobject_disable_locked) and the machine panics before bsd_init can
+  // continue. The work this thread exists for is finished, so park it instead
+  // of letting it exit.
+  for (;;) {
+    IOSleep (1000);
+  }
 }
 
 // Memory snapshot (native-ufs-probe=13): root mode as usual, then, after a delay, the kernel's own
