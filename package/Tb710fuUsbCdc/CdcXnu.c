@@ -226,6 +226,8 @@ static void cdc_step(const char *stage, const char *label)
 static void cdc_refuse(const char *reason)
 {
     gReport.failure = reason;
+    printf("TB710FU CDC: refused %s (stage=%s)\n", reason,
+           gStage ? gStage : "-");
     cdc_checkpoint(reason);
 }
 
@@ -267,10 +269,11 @@ static int cdc_rpmh_issue(struct tb710fu_cdc_xnu *x,
 
 static IOLock *cdc_tcs_lock(void)
 {
-    IOLock *lock;
+    IOLock *lock = NULL;
     if (tb710fu_rpmh_tcs2_lock) {
         lock = tb710fu_rpmh_tcs2_lock();
-    } else {
+    }
+    if (!lock) {
         if (!gCdcTcsLock) gCdcTcsLock = IOLockAlloc();
         lock = gCdcTcsLock;
     }
@@ -1692,6 +1695,8 @@ static void cdc_display_thread(void *argument, wait_result_t wait_result)
            (unsigned)gCdc.controller.configured, (unsigned)gCdc.controller.dtr,
            (unsigned long long)gCdc.controller.setup_requests,
            (unsigned long long)gCdc.controller.transmitted);
+    printf("TB710FU CDC: display thread running cfg=%u dtr=%u\n",
+           (unsigned)gCdc.controller.configured, (unsigned)gCdc.controller.dtr);
     /* Sleepable hold on this low-priority thread only: the poll loop keeps
      * answering EP0 and streaming COM5 while the settle window runs out. */
     if (gDisplaySafeStart != 0) {
@@ -1707,14 +1712,18 @@ static void cdc_display_thread(void *argument, wait_result_t wait_result)
     }
     if (tb710fu_a750_start) {
         cdc_log("TB710FU CDC: invoking A750 GPU bring-up before GopDisplay\n");
+        printf("TB710FU CDC: a750 start\n");
         tb710fu_a750_start();
         cdc_log("TB710FU CDC: A750 GPU bring-up returned\n");
+        printf("TB710FU CDC: a750 returned\n");
     }
     if (!native_tb710fu_gop_display_start) {
         cdc_log("TB710FU CDC: GopDisplay start is not linked\n");
     } else {
+        printf("TB710FU CDC: gop display start\n");
         native_tb710fu_gop_display_start();
         cdc_log("TB710FU CDC: GopDisplay start returned\n");
+        printf("TB710FU CDC: gop display returned\n");
     }
     (void)thread_terminate(current_thread());
     thread_block(THREAD_CONTINUE_NULL);
@@ -1737,6 +1746,7 @@ static int cdc_queue_display_thread(const char *reason)
     gDisplayThreadStarted = 1;
     thread_deallocate(worker);
     cdc_log("TB710FU CDC: display thread queued (%s)\n", reason);
+    printf("TB710FU CDC: display thread queued (%s)\n", reason);
     cdc_checkpoint("cdcgopq");
     return 1;
 }
@@ -1820,6 +1830,8 @@ static void cdc_worker(void *argument, wait_result_t wait_result)
     cdc_log("TB710FU CDC: worker gic=%u timer=%llu cntv_ctl=%llx irq=%u\n",
            armcpu_gic_ready, (unsigned long long)armcpu_timer_interrupts,
            (unsigned long long)timer_ctl, (unsigned)ml_get_interrupts_enabled());
+    printf("TB710FU CDC: worker entered gic=%u irq=%u\n", armcpu_gic_ready,
+           (unsigned)ml_get_interrupts_enabled());
     cdc_checkpoint("cdcentry");
     /* On 6-core SMP, tb710fu_cdc_start() is queued right before
      * native_source_storage_start(). Defer CDC SMMU/GCC takeover by 1500 ms
@@ -1835,6 +1847,8 @@ static void cdc_worker(void *argument, wait_result_t wait_result)
     cdc_log("TB710FU CDC: image %s\n", TB710FU_CDC_IMAGE);
     const int ready = cdc_prepare(&gCdc);
     __atomic_store_n(&gSmmuSettled, 1u, __ATOMIC_RELEASE);
+    printf("TB710FU CDC: prepare ready=%d stage=%s failure=%s\n", ready,
+           gStage ? gStage : "-", gReport.failure ? gReport.failure : "-");
     cdc_log("TB710FU CDC: stage=%s failure=%s\n", gStage,
            gReport.failure ? gReport.failure : "-");
     cdc_log("TB710FU CDC: gcc bcr=%08x gdscr=%08x sts=%08x m=%08x s=%08x "
@@ -1933,6 +1947,8 @@ static void cdc_worker(void *argument, wait_result_t wait_result)
                (unsigned)ml_get_interrupts_enabled(), cdc_read(gCdc.dwc, 0xc11c));
         cdc_log("TB710FU CDC: platform up dma=%llx/%x, waiting for enumeration "
                "and host DTR\n",
+               (unsigned long long)gReport.dma_physical, (unsigned)gReport.dma_bytes);
+        printf("TB710FU CDC: platform up dma=%llx/%x\n",
                (unsigned long long)gReport.dma_physical, (unsigned)gReport.dma_bytes);
         cdc_checkpoint("cdcready");
         /* Never start the display on this thread and never before the host
@@ -2123,6 +2139,8 @@ void tb710fu_cdc_start(void)
     thread_deallocate(worker);
     cdc_log("TB710FU CDC: worker queued gic=%u timer=%llu irq=%u\n",
            armcpu_gic_ready, (unsigned long long)armcpu_timer_interrupts,
+           (unsigned)ml_get_interrupts_enabled());
+    printf("TB710FU CDC: worker queued gic=%u irq=%u\n", armcpu_gic_ready,
            (unsigned)ml_get_interrupts_enabled());
 }
 

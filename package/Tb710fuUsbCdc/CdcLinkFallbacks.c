@@ -38,6 +38,7 @@
  */
 
 #include <IOKit/IOLib.h>
+#include <IOKit/IOLocks.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -114,19 +115,45 @@ tb710fu_cpufreq_report(void)
 
 /* ---- RPMH (mailbox) ---- */
 
+/*
+ * Without the Power archive, CdcXnu still drives the APPS RSC itself. The
+ * fallback has to behave like Tb710fuRpmhXnu.cpp: mask/unmask the RSC IRQ
+ * enable bits with a read-modify-write and return the previous word (not
+ * UINT32_MAX), and hand out a real IOLock for the shared TCS 2 slot. Returning
+ * NULL here made cdc_tcs_lock() fail inside cdc_power_rails(), so the CDC
+ * worker refused at "rpmh-vote" before touching DWC3 (p101-p104 no 1209:0001).
+ */
 uint32_t
-tb710fu_rpmh_irq_update(uintptr_t cookie, uint32_t index, uint32_t value)
+tb710fu_rpmh_irq_update(uintptr_t address, uint32_t mask, uint32_t value)
 {
-	(void)cookie;
-	(void)index;
-	(void)value;
-	return 0;                       /* no pending clock request */
+	volatile uint32_t *irq = (volatile uint32_t *)address;
+	const uint32_t before = *irq;
+	if (before != UINT32_MAX) {
+		*irq = (before & ~mask) | (value & mask);
+		__asm__ volatile("dsb sy" ::: "memory");
+	}
+	return before;
 }
 
 IOLock *
 tb710fu_rpmh_tcs2_lock(void)
 {
-	return NULL;                    /* caller keeps its own lock */
+	static IOLock *lock;
+	IOLock *current = __atomic_load_n(&lock, __ATOMIC_ACQUIRE);
+	if (current) {
+		return current;
+	}
+	IOLock *created = IOLockAlloc();
+	if (!created) {
+		return NULL;
+	}
+	IOLock *expected = NULL;
+	if (!__atomic_compare_exchange_n(&lock, &expected, created, false,
+	    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		IOLockFree(created);
+		return expected;
+	}
+	return created;
 }
 
 /* ---- input ---- */
