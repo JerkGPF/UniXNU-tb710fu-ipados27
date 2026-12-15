@@ -72,6 +72,7 @@ archives = [
   "component:ShengUfs",
   "build-sheng-source-storage.py --policy-dir scripts/policies/ipados-27.0.1-24A446",
   "component:RamBlock",
+  "component:AppleKeyStoreState",
   "build-fileset-release-reference.py --tree . --lto",
   # Last, so every other archive is in place when it forces the kernel link to
   # redo: the script compares its own identity (archive hash, xnu revision, the
