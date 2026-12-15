@@ -65,3 +65,9 @@
 # vnode_put, vm_map_deallocate, execargs/label frees, proc_trans/task_bank, watchport
 # transfer, old_task termination, FINAL_WAIT wake, deallocates) with snapshots.
 0051-tb710fu-exec-exit-trace.patch
+# p95 stops inside task_clear_return_wait(new_task, TCRW_CLEAR_FINAL_WAIT) right after its
+# entry marker: either the old thread is stuck in the clear/wake sequence, or the new
+# thread was woken first and is running task_wait_to_return. Bracket every step of both
+# functions (locks, turnstile prepare/wakeup/complete/cleanup, unlock, the new thread's
+# wait loop, post-signature hooks and bootstrap return) with snapshots.
+0052-tb710fu-clearwait-trace.patch
