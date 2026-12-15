@@ -46,14 +46,10 @@
 # Every dPAC check traps on this platform; disable the keys so pac*/aut* are NOPs
 # instead of patching each site (IPC release path, see 0046 for the evidence).
 0047-tb710fu-pac-keys-off.patch
-# The prelinker redirects calls from the original iPadOS kexts into kernel functions this
-# build does not export; this turns that stub from a panic into a log line plus a 0
-# return, so the boot past it is visible in the UFS log (see the header of 0046 for the
-# same reasoning applied to the dPAC checks).
+# The prelinker redirects calls from the original iPadOS kexts into kernel functions it
+# could not pair; this turns that stub from a panic into a log line plus a 0 return, so the
+# boot past it is visible in the UFS log (see the header of 0046 for the same reasoning
+# applied to the dPAC checks). p90's kernel.json names the one remaining target
+# (0xfffffe000ad94128 = thread_get_kernel_stack); the matching fix is a reviewed identity
+# in scripts/prelink-tb710fu-kernel.py, not a kernel patch.
 0048-tb710fu-fileset-stub-return.patch
-# thread_get_kernel_stack is the one kernel function sandbox calls while exec-ing launchd and
-# this build dropped: the kernel never referenced it and config/Private.exports did not list
-# it, so the linker removed it and prelink redirected the call to the unmapped stub
-# (caller 0xfffffff00aa7bd74, reference target 0xfffffe000ad94128 = cbz/ldr/ret over
-# thread->kernel_stack). Export it so the code is kept and the closure resolves.
-0049-tb710fu-export-thread-kernel-stack.patch
