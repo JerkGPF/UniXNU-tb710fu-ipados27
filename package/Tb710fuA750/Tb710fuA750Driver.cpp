@@ -342,7 +342,6 @@ void *gGpuKernelCpu[5] = {};
 NativeAdrenoRing gCpRing;
 NativeAdrenoSubmit gSubmit;
 NativeAdrenoTimer gTimer;
-IOService *gAccelerator = nullptr;
 bool gGraphicsLive = false;
 int32_t gScmInit = -1, gScmAvail = -1, gScmAperture = -1;
 uint32_t gScmApertureSupported = 0;
@@ -1974,7 +1973,6 @@ IOReturn stagePublishGraphics()
         return kIOReturnIOError;
     }
     accel->registerService();
-    gAccelerator = accel;
     __atomic_store_n(&gGpuIrqReady, 1u, __ATOMIC_RELEASE);
 
     unsigned dcvs = 1u;
