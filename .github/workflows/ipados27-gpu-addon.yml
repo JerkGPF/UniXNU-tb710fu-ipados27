@@ -46,7 +46,7 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install cmake ninja bison glslang pkgconf llvm lld rustup
+          brew install cmake ninja bison glslang shaderc spirv-tools pkgconf llvm lld rustup
           {
             echo "$HOME/.cargo/bin"
             echo "/opt/homebrew/opt/llvm/bin"
