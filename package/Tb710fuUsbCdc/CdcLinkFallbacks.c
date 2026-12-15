@@ -92,6 +92,12 @@ tb710fu_battery_start(void)
 }
 
 int
+tb710fu_input_start(void)
+{
+	return 0;
+}
+
+int
 boot_kthread_report_nth(const char *prefix, unsigned nth, char *name,
     unsigned name_size, char *out, unsigned size)
 {
@@ -102,6 +108,27 @@ boot_kthread_report_nth(const char *prefix, unsigned nth, char *name,
 	(void)out;
 	(void)size;
 	return 1;                       /* no matching kernel thread */
+}
+
+/* ---- panel backlight ---- */
+
+bool
+tb710fu_backlight_power(bool on)
+{
+	(void)on;
+	return false;                   /* cannot switch: no panel driver */
+}
+
+int
+tb710fu_backlight_set_level(uint32_t level)
+{
+	(void)level;
+	return -1;                      /* not supported */
+}
+
+void
+tb710fu_backlight_report(void)
+{
 }
 
 /* ---- board power / thermal ---- */

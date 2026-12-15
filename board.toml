@@ -85,8 +85,6 @@ archives = [
   "build-tb710fu-ipados-gop-display.py",
   # Gate D2: A750/Adreno740 GPU driver against the iPadOS 24A446 accelerator ABI.
   "build-tb710fu-a750.py",
-  # Gate D3: Novatek NT36532 touch, PMIC keys, and the panel backlight.
-  "build-tb710fu-input.py",
 ]
 
 [kernel.prelink]
