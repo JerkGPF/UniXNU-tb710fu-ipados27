@@ -1,0 +1,150 @@
+name: ipados27-gpu-addon
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: UniXNU core commit
+        required: true
+        default: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipados27-gpu-addon-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  addon:
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Check out device sources
+        uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+
+      - name: Check out core sources
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ inputs.core_ref }}
+          path: UniXNU
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build tools
+        run: |
+          brew install cmake ninja bison glslang pkgconf llvm lld rustup
+          {
+            echo "$HOME/.cargo/bin"
+            echo "/opt/homebrew/opt/llvm/bin"
+            echo "/opt/homebrew/opt/lld/bin"
+            echo "/opt/homebrew/opt/bison/bin"
+          } >> "$GITHUB_PATH"
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          clang --version | head -n 1
+          /opt/homebrew/opt/llvm/bin/clang --version | head -n 1
+
+      - name: Build iPadOS 27 Metal plugin and Turnip
+        working-directory: UniXNU
+        run: |
+          python3 - <<'PY'
+          import importlib.util
+          import json
+          import pathlib
+          import sys
+
+          root = pathlib.Path('.').resolve()
+          spec = importlib.util.spec_from_file_location('boot_runtime', root / 'scripts/build-boot-runtime.py')
+          build = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(build)
+
+          pins = json.loads((root / 'scripts/data/adreno-compiler-inputs.json').read_text())
+          mesa = root / '.cache/mesa-work'
+          fresh = build.checkout(mesa, pins['mesa'])
+          if fresh:
+              for patch in pins['patches']:
+                  build.run('git', '-C', mesa, 'apply', root / patch)
+          build.validate_recorded_patches(root, mesa, pins)
+
+          venv = root / '.cache/mesa-venv'
+          if not (venv / 'bin/python').is_file():
+              build.run(sys.executable, '-m', 'venv', venv)
+          build.run(venv / 'bin/python', '-m', 'pip', 'install', '-r', root / 'scripts/requirements-adreno-compiler.txt')
+
+          translator = json.loads((root / 'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']
+          build.checkout(root / '.cache/gpu-reference/metal2vulkan', translator)
+
+          build.script('build-turnip-darwin.py', '--target', 'ios27')
+          build.script('build-adreno-metal-plugin.py', '--target', 'ios27', '--no-replay')
+          PY
+
+      - name: Pack GPU addon (iPadOS plugin + v55 firmware)
+        run: |
+          ADRENO_PLUGIN_DIR="$PWD/UniXNU/build/adreno-metal-plugin27" \
+            python3 UniXNU/scripts/make-gpu-addon.py --publish --no-daemon /tmp/plugin_addon.bin
+          python3 - <<'PY'
+          import pathlib
+          import struct
+          import zlib
+
+          def read_entries(path):
+              blob = pathlib.Path(path).read_bytes()
+              assert blob[:8] == b'NGPUADD2', blob[:8]
+              count = struct.unpack_from('<I', blob, 8)[0]
+              off = 24
+              entries = []
+              for _ in range(count):
+                  name_bytes, mode, size, packed = struct.unpack_from('<IIQQ', blob, off)
+                  name = blob[off + 24:off + 24 + name_bytes - 1].decode()
+                  data_off = off + 24 + ((name_bytes + 7) & ~7)
+                  data = blob[data_off:data_off + packed]
+                  entries.append((name, mode, size, data))
+                  off = data_off + ((packed + 7) & ~7)
+              return entries
+
+          plugin = read_entries('/tmp/plugin_addon.bin')
+          firmware = read_entries('device/assets/verified/v55-nativemetal-touch-wifi-bt.gpuaddon')
+          keep = [entry for entry in firmware
+                  if not entry[0].startswith('GPUBundles/NativeAdrenoMetal.bundle/')
+                  and entry[0] != 'GPUBundles/NativeAdrenoMetal.publish']
+          entries = keep + plugin
+          body = b''
+          for name, mode, size, packed in entries:
+              encoded = name.encode() + b'\0'
+              assert len(encoded) <= 160 and '..' not in name.split('/')
+              body += struct.pack('<IIQQ', len(encoded), mode, size, len(packed)) \
+                      + encoded + bytes(-len(encoded) % 8) \
+                      + packed + bytes(-len(packed) % 8)
+          blob = b'NGPUADD2' + struct.pack('<IIQ', len(entries), 0, 24 + len(body)) + body
+          out = pathlib.Path('/tmp/gpuaddon-ios27.bin')
+          out.write_bytes(blob)
+          print(f'{out}: {len(entries)} files, {len(blob)} bytes')
+          for name, _, size, _ in entries:
+              if 'NativeAdrenoMetal' in name:
+                  print(f'  {size:>10} {name}')
+          PY
+          mkdir -p artifacts
+          cp /tmp/gpuaddon-ios27.bin artifacts/
+          cp UniXNU/build/adreno-metal-plugin27/trust.json artifacts/
+
+      - name: Upload GPU addon
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipados27-gpu-addon
+          path: artifacts/
+          retention-days: 7
