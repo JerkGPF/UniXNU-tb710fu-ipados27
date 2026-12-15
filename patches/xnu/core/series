@@ -60,3 +60,8 @@
 # hooks, Mach-O load, code-signature validation, dyld load, sugid/cred hooks and the
 # final process_signature. Remove once the stall is located.
 0050-tb710fu-exec-trace.patch
+# p94 showed the exec reaches process_signature -> 0 and then stops between it and the
+# final execve-end marker. Bracket every call of that tail (JOP pid, proc_knote,
+# vnode_put, vm_map_deallocate, execargs/label frees, proc_trans/task_bank, watchport
+# transfer, old_task termination, FINAL_WAIT wake, deallocates) with snapshots.
+0051-tb710fu-exec-exit-trace.patch

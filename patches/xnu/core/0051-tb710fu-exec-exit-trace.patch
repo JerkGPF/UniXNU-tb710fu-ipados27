@@ -1,0 +1,174 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 7aca483..d1d2cac 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6220,32 +6220,46 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 
+ #if defined(HAS_APPLE_PAC)
+ 	if (imgp->ip_new_thread && !error) {
++		TB_EXEC_TRACE("exec-trace: jop_pid enter\n");
+ 		ml_task_set_jop_pid_from_shared_region(new_task, imgp->ip_flags & IMGPF_NOJOP);
++		TB_EXEC_TRACE("exec-trace: jop_pid -> 0\n");
+ 		ml_thread_set_jop_pid(imgp->ip_new_thread, new_task);
++		TB_EXEC_TRACE("exec-trace: jop_thread_set\n");
+ 	}
+ #endif /* defined(HAS_APPLE_PAC) */
+ 
+ 	/* flag exec has occurred, notify only if it has not failed due to FP Key error */
+ 	if (exec_done && ((p->p_lflag & P_LTERM_DECRYPTFAIL) == 0)) {
++		TB_EXEC_TRACE("exec-trace: proc_knote enter\n");
+ 		proc_knote(p, NOTE_EXEC);
++		TB_EXEC_TRACE("exec-trace: proc_knote -> 0\n");
+ 	}
+ 
+ 	if (imgp->ip_vp != NULLVP) {
++		TB_EXEC_TRACE("exec-trace: vnode_put ip_vp enter\n");
+ 		vnode_put(imgp->ip_vp);
++		TB_EXEC_TRACE("exec-trace: vnode_put ip_vp -> 0\n");
+ 	}
+ 	if (imgp->ip_scriptvp != NULLVP) {
+ 		vnode_put(imgp->ip_scriptvp);
+ 	}
++	TB_EXEC_TRACE("exec-trace: after vnode_put\n");
+ 	if (imgp->ip_free_map) {
+ 		/* Free the map after dropping iocount on vnode to avoid deadlock */
++		TB_EXEC_TRACE("exec-trace: vm_map_deallocate enter\n");
+ 		vm_map_deallocate(imgp->ip_free_map);
++		TB_EXEC_TRACE("exec-trace: vm_map_deallocate -> 0\n");
+ 	}
+ 	if (imgp->ip_strings) {
++		TB_EXEC_TRACE("exec-trace: execargs_free enter\n");
+ 		execargs_free(imgp);
++		TB_EXEC_TRACE("exec-trace: execargs_free -> 0\n");
+ 	}
+ #if CONFIG_MACF
+ 	if (imgp->ip_execlabelp) {
++		TB_EXEC_TRACE("exec-trace: mac_cred_label_free enter\n");
+ 		mac_cred_label_free(imgp->ip_execlabelp);
++		TB_EXEC_TRACE("exec-trace: mac_cred_label_free -> 0\n");
+ 		imgp->ip_execlabelp = NULL;
+ 	}
+ 	if (imgp->ip_scriptlabelp) {
+@@ -6254,7 +6268,9 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 	}
+ #endif
+ 	if (imgp->ip_cs_error != OS_REASON_NULL) {
++		TB_EXEC_TRACE("exec-trace: os_reason_free enter\n");
+ 		os_reason_free(imgp->ip_cs_error);
++		TB_EXEC_TRACE("exec-trace: os_reason_free -> 0\n");
+ 		imgp->ip_cs_error = OS_REASON_NULL;
+ 	}
+ 
+@@ -6265,12 +6281,17 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 		 * exec_activate_image because task_bank_init checks entitlements that
+ 		 * aren't loaded until subsequent calls (including exec_resettextvp).
+ 		 */
++		TB_EXEC_TRACE("exec-trace: proc_transstart enter\n");
+ 		error = proc_transstart(p, 0, 0);
++		TB_EXEC_TRACE("exec-trace: proc_transstart -> %d\n", error);
+ 	}
+ 
+ 	if (!error) {
++		TB_EXEC_TRACE("exec-trace: task_bank_init enter\n");
+ 		task_bank_init(new_task);
++		TB_EXEC_TRACE("exec-trace: task_bank_init -> 0\n");
+ 		proc_transend(p, 0);
++		TB_EXEC_TRACE("exec-trace: proc_transend -> 0\n");
+ 
+ 		// Don't inherit crash behavior across exec, but preserve crash behavior from bootargs
+ 		p->p_crash_behavior = 0;
+@@ -6291,18 +6312,22 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 
+ 		/* Sever any extant thread affinity */
+ 		thread_affinity_exec(current_thread());
++		TB_EXEC_TRACE("exec-trace: thread_affinity_exec -> 0\n");
+ 
+ 		/* Inherit task role from old task to new task for exec */
+ 		proc_inherit_task_role(new_task, old_task);
++		TB_EXEC_TRACE("exec-trace: proc_inherit_task_role -> 0\n");
+ 
+ 		thread_t main_thread = imgp->ip_new_thread;
+ 
+ 		task_set_main_thread_qos(new_task, main_thread);
++		TB_EXEC_TRACE("exec-trace: task_set_main_thread_qos -> 0\n");
+ 
+ #if __has_feature(ptrauth_calls)
+ 		task_set_pac_exception_fatal_flag(new_task);
+ #endif /* __has_feature(ptrauth_calls) */
+ 		task_set_jit_flags(new_task);
++		TB_EXEC_TRACE("exec-trace: task_set_jit_flags -> 0\n");
+ 
+ #if CONFIG_ARCADE
+ 		/*
+@@ -6313,6 +6338,7 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ #endif /* CONFIG_ARCADE */
+ 
+ 		proc_apply_jit_and_vm_policies(imgp, p, new_task);
++		TB_EXEC_TRACE("exec-trace: proc_apply_jit_and_vm_policies -> 0\n");
+ 
+ 		if (vm_darkwake_mode == TRUE) {
+ 			/*
+@@ -6345,22 +6371,27 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 	}
+ 
+ exit_with_error:
+-
++	TB_EXEC_TRACE("exec-trace: exit_with_error\n");
+ 	/* terminate the new task it if exec failed  */
+ 	if (new_task != NULL && task_is_exec_copy(new_task)) {
+ 		task_terminate_internal(new_task);
++		TB_EXEC_TRACE("exec-trace: terminated exec copy\n");
+ 	}
+ 
+ 	if (imgp != NULL) {
+ 		/* Clear the initial wait on the thread transferring watchports */
+ 		if (imgp->ip_new_thread) {
++			TB_EXEC_TRACE("exec-trace: clear INITIAL_WAIT enter\n");
+ 			task_clear_return_wait(get_threadtask(imgp->ip_new_thread), TCRW_CLEAR_INITIAL_WAIT);
++			TB_EXEC_TRACE("exec-trace: clear INITIAL_WAIT -> 0\n");
+ 		}
+ 
+ 		/* Transfer the watchport boost to new task */
+ 		if (!error) {
++			TB_EXEC_TRACE("exec-trace: transfer watchports enter\n");
+ 			task_transfer_turnstile_watchports(old_task,
+ 			    new_task, imgp->ip_new_thread);
++			TB_EXEC_TRACE("exec-trace: transfer watchports -> 0\n");
+ 		}
+ 		/*
+ 		 * Do not terminate the current task, if proc_exec_switch_task did not
+@@ -6369,7 +6400,9 @@ exit_with_error:
+ 		 */
+ 		if (task_did_exec(old_task)) {
+ 			/* Terminate the current task, since exec will start in new task */
++			TB_EXEC_TRACE("exec-trace: terminate old_task enter\n");
+ 			task_terminate_internal(old_task);
++			TB_EXEC_TRACE("exec-trace: terminate old_task -> 0\n");
+ 		}
+ 
+ 		/* Release the thread ref returned by cloneproc */
+@@ -6380,8 +6413,11 @@ exit_with_error:
+ 				clearwait_flags |= TCRW_CLEAR_EXEC_COMPLETE;
+ 			}
+ 			/* wake up the new exec thread */
++			TB_EXEC_TRACE("exec-trace: clear FINAL_WAIT enter\n");
+ 			task_clear_return_wait(get_threadtask(imgp->ip_new_thread), clearwait_flags);
++			TB_EXEC_TRACE("exec-trace: clear FINAL_WAIT -> 0\n");
+ 			thread_deallocate(imgp->ip_new_thread);
++			TB_EXEC_TRACE("exec-trace: thread_deallocate -> 0\n");
+ 			imgp->ip_new_thread = NULL;
+ 		}
+ 	}
+@@ -6390,10 +6426,12 @@ exit_with_error:
+ 	if (new_task) {
+ 		task_deallocate(new_task);
+ 		new_task = NULL;
++		TB_EXEC_TRACE("exec-trace: task_deallocate new_task -> 0\n");
+ 	}
+ 
+ 	if (should_release_proc_ref) {
+ 		proc_rele(p);
++		TB_EXEC_TRACE("exec-trace: proc_rele -> 0\n");
+ 	}
+ 
+ 	TB_EXEC_TRACE("exec-trace: execve end error=%d done=%d\n", error, exec_done);
