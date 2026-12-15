@@ -1921,7 +1921,7 @@ IOReturn stagePublishGraphics()
     if (!accel || !accel->init() ||
         !accel->setProperty("MetalPluginName", "NativeAdrenoMetal") ||
         !accel->setProperty("MetalPluginClassName", "NativeAdrenoMetalDevice") ||
-        !accel->setProperty("NativeSandboxGrantProcess", "*") ||
+        !accel->setProperty("NativeSandboxGrantProcess", "backboardd,WindowServer,SpringBoard") ||
         !accel->setProperty("IOGLBundleName", "AppleMetalOpenGLRenderer")) {
         OSSafeReleaseNULL(accel);
         return kIOReturnNoResources;
