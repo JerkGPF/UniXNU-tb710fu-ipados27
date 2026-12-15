@@ -1,0 +1,22 @@
+diff --git a/osfmk/arm64/locore.s b/osfmk/arm64/locore.s
+index 51ab98c..54ae261 100644
+--- a/osfmk/arm64/locore.s
++++ b/osfmk/arm64/locore.s
+@@ -915,7 +915,7 @@ el1_sp1_serror_vector_long:
+ 	 */
+ 	mrs		x0, SCTLR_EL1
+ 	tbnz	x0, #SCTLR_PACIA_ENABLED_SHIFT, Lel0_jop_keys_on_\@
+-	MOV64	x1, SCTLR_PAC_KEYS_ENABLED
++	MOV64	x1, 0				// tb710fu: PAC keys stay off (see 0047)
+ 	orr		x0, x0, x1
+ 	msr		SCTLR_EL1, x0
+ 	isb		sy
+@@ -2083,7 +2083,7 @@ Lno_gcr_mask_el0_reset:
+ 	ldr		w2, [x2, TH_ARM_MACHINE_FLAGS]
+ 	tbz		w2, #ARM_MACHINE_THREAD_DISABLE_USER_JOP_SHIFT, Lskip_user_jop_keys_off
+ 	mrs		x2, SCTLR_EL1
+-	MOV64	x3, SCTLR_PAC_KEYS_ENABLED
++	MOV64	x3, 0				// tb710fu: PAC keys stay off (see 0047)
+ 	bic		x2, x2, x3
+ 	msr		SCTLR_EL1, x2
+ #if ERET_NEEDS_ISB

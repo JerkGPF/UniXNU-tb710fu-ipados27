@@ -76,3 +76,8 @@
 # lock, snapshots only outside; also copy the panic text into the kernel ring and flush the
 # ring at panic_trap_to_debugger entry so a panic that hangs while halting cores is kept.
 0053-tb710fu-safe-trace-panic.patch
+# p97 proved launchd reaches EL0 and its first synchronous exception panics in the EL0
+# vector at LOAD_USER_PCB's AUTDA: 0047's locore.s hunks (keep SCTLR PAC keys off in the
+# EL0 vector and ERET path) were dropped when b343569 fixed its comment, so the vector
+# re-enabled all four PAC keys and authenticated the untagged upcb pointer. Restore them.
+0054-tb710fu-pac-keys-off-vector.patch
