@@ -53,31 +53,12 @@
 # (0xfffffe000ad94128 = thread_get_kernel_stack); the matching fix is a reviewed identity
 # in scripts/prelink-tb710fu-kernel.py, not a kernel patch.
 0048-tb710fu-fileset-stub-return.patch
-# Diagnostic only (2026-12-15): the p93 window stops between writer rounds at the
-# launchd hand-off, so the exec milestones after "attempting to load /sbin/launchd"
-# are invisible. Each milestone prints a line and calls boot_log_trace_snap(), which
-# copies the kernel ring into reserved log slots 507/508; it brackets namei, MAC exec
-# hooks, Mach-O load, code-signature validation, dyld load, sugid/cred hooks and the
-# final process_signature. Remove once the stall is located.
-0050-tb710fu-exec-trace.patch
-# p94 showed the exec reaches process_signature -> 0 and then stops between it and the
-# final execve-end marker. Bracket every call of that tail (JOP pid, proc_knote,
-# vnode_put, vm_map_deallocate, execargs/label frees, proc_trans/task_bank, watchport
-# transfer, old_task termination, FINAL_WAIT wake, deallocates) with snapshots.
-0051-tb710fu-exec-exit-trace.patch
-# p95 stops inside task_clear_return_wait(new_task, TCRW_CLEAR_FINAL_WAIT) right after its
-# entry marker: either the old thread is stuck in the clear/wake sequence, or the new
-# thread was woken first and is running task_wait_to_return. Bracket every step of both
-# functions (locks, turnstile prepare/wakeup/complete/cleanup, unlock, the new thread's
-# wait loop, post-signature hooks and bootstrap return) with snapshots.
-0052-tb710fu-clearwait-trace.patch
-# p96 panicked in bsd_utaskbootstrap because 0052's snapshot ran while task->itk_space was
-# ticket-locked (the UFS write sleeps on the storage lock). Print-only markers inside the
-# lock, snapshots only outside; also copy the panic text into the kernel ring and flush the
-# ring at panic_trap_to_debugger entry so a panic that hangs while halting cores is kept.
-0053-tb710fu-safe-trace-panic.patch
 # p97 proved launchd reaches EL0 and its first synchronous exception panics in the EL0
 # vector at LOAD_USER_PCB's AUTDA: 0047's locore.s hunks (keep SCTLR PAC keys off in the
 # EL0 vector and ERET path) were dropped when b343569 fixed its comment, so the vector
 # re-enabled all four PAC keys and authenticated the untagged upcb pointer. Restore them.
 0054-tb710fu-pac-keys-off-vector.patch
+# p99/p100 pass exec and reach userland, so the 0050-0053 exec/wake trace flood is removed
+# (it filled the 128 KiB message ring and evicted the launchd/Data boot messages). Keep only
+# the panic text copy + early UFS flush from 0053 for future panics.
+0055-tb710fu-panic-text-flush.patch
