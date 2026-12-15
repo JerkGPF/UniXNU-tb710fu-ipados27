@@ -17,6 +17,7 @@
 struct cpufreq_rec;
 
 extern "C" {
+extern void native_legacy_display_probe(void);
 extern void native_legacy_display_late_probe(void);
 
 WEAK volatile uint32_t native_aes_fairplay_key_uses;
@@ -56,7 +57,20 @@ WEAK bool ml_static_mfree_prepare(uintptr_t, size_t) { return false; }
 WEAK unsigned int __llvm_profile_get_size_for_buffer_internal(void) { return 0; }
 WEAK int __llvm_profile_write_buffer_internal(char *) { return 0; }
 
-WEAK void native_tb710fu_gop_display_start(void) { native_legacy_display_late_probe(); }
+WEAK void native_tb710fu_gop_display_start(void)
+{
+    // Gate D bring-up on CDC-only boards: the bsd_init offline probe runs
+    // before the DWC3 CDC worker enumerates, so a display fault there leaves no
+    // console. CdcXnu's display thread calls this only after the CDC port is
+    // live (or after its 8 s fallback / post-root settle deadline); run the
+    // legacy probe and the late attach/start here so every step is visible on
+    // the CDC console and msgbuf.
+    printf("TB710FU GopDisplay: probe start\n");
+    native_legacy_display_probe();
+    printf("TB710FU GopDisplay: probe returned\n");
+    native_legacy_display_late_probe();
+    printf("TB710FU GopDisplay: late probe returned\n");
+}
 
 /* GopFramebuffer's NativeLegacyDisplay.cpp imports these strong from the
  * diagnostic trace package; without A750 (whose NativeAdrenoPublish.o owns the
