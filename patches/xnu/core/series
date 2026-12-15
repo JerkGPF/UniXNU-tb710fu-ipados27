@@ -71,3 +71,8 @@
 # functions (locks, turnstile prepare/wakeup/complete/cleanup, unlock, the new thread's
 # wait loop, post-signature hooks and bootstrap return) with snapshots.
 0052-tb710fu-clearwait-trace.patch
+# p96 panicked in bsd_utaskbootstrap because 0052's snapshot ran while task->itk_space was
+# ticket-locked (the UFS write sleeps on the storage lock). Print-only markers inside the
+# lock, snapshots only outside; also copy the panic text into the kernel ring and flush the
+# ring at panic_trap_to_debugger entry so a panic that hangs while halting cores is kept.
+0053-tb710fu-safe-trace-panic.patch

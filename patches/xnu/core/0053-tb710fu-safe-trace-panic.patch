@@ -1,0 +1,148 @@
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 9d91f16..0eeace4 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1266,6 +1266,28 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+ 		panic_spin_forever();
+ 	}
+ 
++	/*
++	 * TB710FU diagnostic (patch 0053): the panic text is written only to the
++	 * console path, which this kernel cannot export. Copy it into the kernel
++	 * message ring and flush the ring to the UFS log window before the debugger
++	 * hand-off, so a panic that hangs while halting the other cores still
++	 * leaves its reason on the medium.
++	 */
++	{
++		extern void boot_log_panic_flush(void) __attribute__((weak_import));
++		char tb_panic_msg[256];
++		va_list tb_panic_ap;
++
++		va_copy(tb_panic_ap, *panic_args);
++		vsnprintf(tb_panic_msg, sizeof(tb_panic_msg), panic_format_str, tb_panic_ap);
++		va_end(tb_panic_ap);
++		printf("exec-trace: PANIC cpu=%u caller=0x%lx: %s\n",
++		    (unsigned) cpu_number(), panic_caller, tb_panic_msg);
++		if (&boot_log_panic_flush) {
++			boot_log_panic_flush();
++		}
++	}
++
+ 	/* optionally call sync, to reduce lost logs on restart, avoid on recursive panic. Unsafe due to unbounded sync() duration */
+ 	if ((panic_options_mask & DEBUGGER_OPTION_SYNC_ON_PANIC_UNSAFE) && (CPUDEBUGGERCOUNT == 0)) {
+ 		sync_internal();
+diff --git a/osfmk/kern/task.c b/osfmk/kern/task.c
+index 607c03a..1bf19dd 100644
+--- a/osfmk/kern/task.c
++++ b/osfmk/kern/task.c
+@@ -207,6 +207,9 @@
+  * last reached step survives a hang in the launchd exec/wake hand-off (patch 0052). */
+ extern void boot_log_trace_snap(void) __attribute__((weak_import));
+ #define TB_EXEC_TRACE(...) do { printf(__VA_ARGS__); if (&boot_log_trace_snap) boot_log_trace_snap(); } while (0)
++/* Same line without the UFS snapshot: the snapshot sleeps on the storage lock, which is
++ * illegal while the task's ipc-space ticket lock is held (p96 panicked there). */
++#define TB_EXEC_TRACE_PRINT(...) do { printf(__VA_ARGS__); } while (0)
+ 
+ static KALLOC_TYPE_DEFINE(task_tokens_zone, struct task_token_data, KT_DEFAULT);
+ 
+@@ -933,7 +936,7 @@ task_clear_return_wait(task_t task, uint32_t flags)
+ 	if (flags & TCRW_CLEAR_FINAL_WAIT) {
+ 		TB_EXEC_TRACE("exec-trace: tcrw final lock enter\n");
+ 		is_write_lock(task->itk_space);
+-		TB_EXEC_TRACE("exec-trace: tcrw final lock -> 0\n");
++		TB_EXEC_TRACE_PRINT("exec-trace: tcrw final lock -> 0\n");
+ 
+ 		task->t_returnwaitflags &= ~TRW_LRETURNWAIT;
+ 		task->returnwait_inheritor = NULL;
+@@ -941,26 +944,26 @@ task_clear_return_wait(task_t task, uint32_t flags)
+ 		if (flags & TCRW_CLEAR_EXEC_COMPLETE) {
+ 			task->t_returnwaitflags &= ~TRW_LEXEC_COMPLETE;
+ 		}
+-		TB_EXEC_TRACE("exec-trace: tcrw final cleared rwf=%x\n", task->t_returnwaitflags);
++		TB_EXEC_TRACE_PRINT("exec-trace: tcrw final cleared rwf=%x\n", task->t_returnwaitflags);
+ 
+ 		if (task->t_returnwaitflags & TRW_LRETURNWAITER) {
+-			TB_EXEC_TRACE("exec-trace: tcrw prepare_hash enter\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: tcrw prepare_hash enter\n");
+ 			struct turnstile *turnstile = turnstile_prepare_hash((uintptr_t) task_get_return_wait_event(task),
+ 			    TURNSTILE_ULOCK);
+-			TB_EXEC_TRACE("exec-trace: tcrw prepare_hash -> %p\n", turnstile);
++			TB_EXEC_TRACE_PRINT("exec-trace: tcrw prepare_hash -> %p\n", turnstile);
+ 
+ 			waitq_wakeup64_all(&turnstile->ts_waitq,
+ 			    CAST_EVENT64_T(task_get_return_wait_event(task)),
+ 			    THREAD_AWAKENED, WAITQ_UPDATE_INHERITOR);
+-			TB_EXEC_TRACE("exec-trace: tcrw waitq_wakeup_all -> 0\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: tcrw waitq_wakeup_all -> 0\n");
+ 
+ 			turnstile_update_inheritor_complete(turnstile, TURNSTILE_INTERLOCK_HELD);
+-			TB_EXEC_TRACE("exec-trace: tcrw update_inheritor -> 0\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: tcrw update_inheritor -> 0\n");
+ 
+ 			turnstile_complete_hash((uintptr_t) task_get_return_wait_event(task), TURNSTILE_ULOCK);
+-			TB_EXEC_TRACE("exec-trace: tcrw complete_hash -> 0\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: tcrw complete_hash -> 0\n");
+ 			turnstile_cleanup();
+-			TB_EXEC_TRACE("exec-trace: tcrw cleanup -> 0\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: tcrw cleanup -> 0\n");
+ 			task->t_returnwaitflags &= ~TRW_LRETURNWAITER;
+ 		}
+ 		is_write_unlock(task->itk_space);
+@@ -1024,45 +1027,45 @@ task_wait_to_return(void)
+ 
+ 	TB_EXEC_TRACE("exec-trace: twr enter task=%p rwf=%x\n", task, task->t_returnwaitflags);
+ 	is_write_lock(task->itk_space);
+-	TB_EXEC_TRACE("exec-trace: twr lock -> 0 rwf=%x\n", task->t_returnwaitflags);
++	TB_EXEC_TRACE_PRINT("exec-trace: twr lock -> 0 rwf=%x\n", task->t_returnwaitflags);
+ 
+ 	if (task->t_returnwaitflags & TRW_LRETURNWAIT) {
+-		TB_EXEC_TRACE("exec-trace: twr prepare_hash enter\n");
++		TB_EXEC_TRACE_PRINT("exec-trace: twr prepare_hash enter\n");
+ 		struct turnstile *turnstile = turnstile_prepare_hash((uintptr_t) task_get_return_wait_event(task),
+ 		    TURNSTILE_ULOCK);
+-		TB_EXEC_TRACE("exec-trace: twr prepare_hash -> %p\n", turnstile);
++		TB_EXEC_TRACE_PRINT("exec-trace: twr prepare_hash -> %p\n", turnstile);
+ 
+ 		do {
+-			TB_EXEC_TRACE("exec-trace: twr loop enter rwf=%x\n", task->t_returnwaitflags);
++			TB_EXEC_TRACE_PRINT("exec-trace: twr loop enter rwf=%x\n", task->t_returnwaitflags);
+ 			task->t_returnwaitflags |= TRW_LRETURNWAITER;
+ 			turnstile_update_inheritor(turnstile, task->returnwait_inheritor,
+ 			    (TURNSTILE_DELAYED_UPDATE | TURNSTILE_INHERITOR_THREAD));
+-			TB_EXEC_TRACE("exec-trace: twr update_inheritor done\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: twr update_inheritor done\n");
+ 
+ 			waitq_assert_wait64(&turnstile->ts_waitq,
+ 			    CAST_EVENT64_T(task_get_return_wait_event(task)),
+ 			    THREAD_UNINT, TIMEOUT_WAIT_FOREVER);
+-			TB_EXEC_TRACE("exec-trace: twr assert_wait done\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: twr assert_wait done\n");
+ 
+ 			is_write_unlock(task->itk_space);
+-			TB_EXEC_TRACE("exec-trace: twr unlock done\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: twr unlock done\n");
+ 
+ 			turnstile_update_inheritor_complete(turnstile, TURNSTILE_INTERLOCK_NOT_HELD);
+-			TB_EXEC_TRACE("exec-trace: twr update_complete done\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: twr update_complete done\n");
+ 
+ 			thread_block(THREAD_CONTINUE_NULL);
+-			TB_EXEC_TRACE("exec-trace: twr woken\n");
++			TB_EXEC_TRACE_PRINT("exec-trace: twr woken\n");
+ 
+ 			is_write_lock(task->itk_space);
+-			TB_EXEC_TRACE("exec-trace: twr relock done rwf=%x\n", task->t_returnwaitflags);
++			TB_EXEC_TRACE_PRINT("exec-trace: twr relock done rwf=%x\n", task->t_returnwaitflags);
+ 		} while (task->t_returnwaitflags & TRW_LRETURNWAIT);
+ 
+ 		turnstile_complete_hash((uintptr_t) task_get_return_wait_event(task), TURNSTILE_ULOCK);
+-		TB_EXEC_TRACE("exec-trace: twr complete_hash -> 0\n");
++		TB_EXEC_TRACE_PRINT("exec-trace: twr complete_hash -> 0\n");
+ 	}
+ 
+ 	returnwaitflags = task->t_returnwaitflags;
+-	TB_EXEC_TRACE("exec-trace: twr loop exit rwf=%x\n", returnwaitflags);
++	TB_EXEC_TRACE_PRINT("exec-trace: twr loop exit rwf=%x\n", returnwaitflags);
+ 	is_write_unlock(task->itk_space);
+ 	TB_EXEC_TRACE("exec-trace: twr unlock final done\n");
+ 	turnstile_cleanup();
