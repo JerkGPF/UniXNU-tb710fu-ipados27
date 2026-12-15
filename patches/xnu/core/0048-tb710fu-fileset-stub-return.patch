@@ -1,6 +1,23 @@
 --- a/osfmk/kern/debug.c
 +++ b/osfmk/kern/debug.c
-@@ -2582,10 +2582,22 @@
+@@ -1370,6 +1370,16 @@
+ void __attribute__((noinline, optnone))
+ panic_spin_forever(void)
+ {
++	/*
++	 * TB710FU: this kernel builds neither the panic screen nor the early reporter, so a
++	 * panic persists nothing by itself: the UFS window keeps the last writer round (p91:
++	 * rounds=1, state 2) and the reason is lost. The machine layer has printed the panic
++	 * into the ring by the time panic_stop() gets here, so copy the ring now through the
++	 * driver's panic write path. The flush is one-shot; the later spins cost nothing.
++	 */
++	extern void boot_log_panic_flush(void) __attribute__((weak_import));
++	if (&boot_log_panic_flush) boot_log_panic_flush();
++
+ #if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
+ 	{
+ 		extern int  tb710fu_cdc_panic_drain(unsigned milliseconds);
+@@ -2610,10 +2620,22 @@
   * Target of original kext calls into kernel functions this kernel does not have (fileset emission
   * redirects them here). The return address is the call site in the original component.
   */
@@ -9,10 +26,10 @@
 +/*
 + * TB710FU: panicking here hides every later boot stage, so print the call site and the
 + * two arguments and continue with 0 (the not-found/denied value for the sites recorded
-+ * in kernel.json stubbed[]). The UFS log writer only writes once every two seconds, so
-+ * the line is flushed explicitly: without it a boot that stops between two rounds keeps
-+ * the ring in RAM and the log ends at the last committed round (p88: rounds=1).
-+ * AMFI has exactly one such site and takes it while exec'ing /sbin/launchd.
++ * in kernel.json stubbed[]). The line is flushed explicitly: the UFS writer keeps its
++ * rounds 250 ms apart, so a boot that stops mid-round would otherwise keep the ring in
++ * RAM (p91: rounds=1, state 2, nothing after 14.2 s). Eleven components and 23 sites
++ * still reach this stub in p91 (kernel.json stubbed[]).
 + */
 +extern void boot_log_panic_flush(void) __attribute__((weak_import));
 +
