@@ -58,17 +58,15 @@ tb710fu_ioreg_dump(const char *filter)
 	(void)filter;
 }
 
-/* ---- display / GPU bring-up ---- */
-
-void
-native_tb710fu_gop_display_start(void)
-{
-}
-
-void
-tb710fu_gop_display_report(void)
-{
-}
+/* ---- display / GPU bring-up ----
+ *
+ * native_tb710fu_gop_display_start, tb710fu_gop_display_report and
+ * tb710fu_gop_frame_command come from the display archive
+ * (libTb710fuGopDisplay.a: Tb710fuLinkDefaults.c / Tb710fuGopDisplayReport.c)
+ * once build-tb710fu-ipados-gop-display.py is linked. Do not stub them here:
+ * a strong no-op would win over the real weak definition and the display
+ * would never start. A750 is still stubbed until its archive is ported.
+ */
 
 void
 tb710fu_a750_start(void)
@@ -78,6 +76,99 @@ tb710fu_a750_start(void)
 void
 tb710fu_a750_report(void)
 {
+}
+
+/* ---- probes the display driver calls for other subsystems ---- */
+
+void
+tb710fu_wifi_probe(void)
+{
+}
+
+void
+tb710fu_bluetooth_probe(void)
+{
+}
+
+void
+tb710fu_adsp_probe(void)
+{
+}
+
+void
+tb710fu_battery_start(void)
+{
+}
+
+int
+tb710fu_input_start(void)
+{
+	return 0;
+}
+
+int
+boot_kthread_report_nth(const char *prefix, unsigned nth, char *name,
+    unsigned name_size, char *out, unsigned size)
+{
+	(void)prefix;
+	(void)nth;
+	(void)name;
+	(void)name_size;
+	(void)out;
+	(void)size;
+	return 1;                       /* no matching kernel thread */
+}
+
+/* ---- AGX weak hooks used by NativeLegacyDisplay ---- */
+
+bool
+native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa,
+    uint64_t last_pa, void *info)
+{
+	(void)first_pa;
+	(void)mid_pa;
+	(void)last_pa;
+	(void)info;
+	return false;
+}
+
+void
+native_adreno_register_display_wake(void (*callback)(void *), void *context)
+{
+	(void)callback;
+	(void)context;
+}
+
+void
+native_adreno_arm_display_watch(uint32_t r0_target, uint32_t r1_target,
+    uint32_t global_target, bool use_surface)
+{
+	(void)r0_target;
+	(void)r1_target;
+	(void)global_target;
+	(void)use_surface;
+}
+
+void
+native_adreno_disarm_display_watch(void)
+{
+}
+
+bool
+native_adreno_fences(uint32_t *submitted, uint32_t *retired)
+{
+	(void)submitted;
+	(void)retired;
+	return false;
+}
+
+bool
+native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *c)
+{
+	(void)a;
+	(void)b;
+	(void)c;
+	return false;
 }
 
 /* ---- panel backlight ---- */
@@ -227,13 +318,6 @@ tb710fu_shell_threads(const char *args)
 }
 
 /* ---- display frame command / SMMU inspection ---- */
-
-void
-tb710fu_gop_frame_command(const char *arg, void (*emit)(const char *, size_t))
-{
-	(void)arg;
-	(void)emit;
-}
 
 void
 tb710fu_iris_inspect_smmu(uintptr_t base, void (*log)(const char *, ...))

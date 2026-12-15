@@ -17,7 +17,7 @@ example = false
 # ShengUfs is the iOS-native UFS driver; the TB710FU macOS source-storage stack
 # was ABI-incompatible (build-tb710fu-source-storage.py hard-requires macosx).
 # VerifiedRoot/RamBlock back the owner root chain; Arch/SoC/DT components as before.
-include = ["ArmDTPlatform", "ArmCpu", "ShengUfs", "RamBlock", "XnuPrelink", "DarwinBoot"]
+include = ["ArmDTPlatform", "ArmCpu", "ShengUfs", "RamBlock", "XnuPrelink", "DarwinBoot", "GopFramebuffer", "AppleKeyStoreState"]
 
 [kernel]
 defconfig = "tb710fu_ipados27_defconfig"
@@ -80,6 +80,8 @@ archives = [
   # with libTb710fuCdcLog.a included. It needs the bootstrap pass to have run
   # first, which it has: bootstrap generates the C compile records this uses.
   "build-tb710fu-cdc-log.py",
+  # Gate D1: iPadOS 24A446 display core (GopFramebuffer + 24A446 legacy ABI).
+  "build-tb710fu-ipados-gop-display.py",
 ]
 
 [kernel.prelink]
