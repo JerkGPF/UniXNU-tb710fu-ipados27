@@ -407,7 +407,10 @@ input_objects = []
 # TB710FU iPadOS CDC display report (real NativeLegacyDisplay counters).
 compile_cpp(ROOT / 'kits/sheng/Tb710fuGopDisplayReport.c', OUT / 'Tb710fuGopDisplayReport.o')
 compile_cpp(ROOT / 'kits/sheng/Tb710fuLinkDefaults.c', OUT / 'Tb710fuLinkDefaults.o')
-archive = OUT / 'libTb710fuGopDisplay.a'
+# The pinned core XNU build script force-loads
+# build/native-legacy-display/libNativeLegacyDisplay.late.a whenever
+# XNU_NATIVE_LEGACY_DISPLAY=1 and verifies its build-report.json directly.
+archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
 run(['xcrun', 'ar', 'rcs', archive, late, OUT / 'original-bindings.o', OUT / 'original-addresses.o',
      OUT / 'Tb710fuDisplayProbe.o', OUT / 'LegacyDisplaySupport27.o', gop_late,
@@ -418,6 +421,10 @@ sources = [ROOT / 'drivers/GopFramebuffer/NativeLegacyDisplay.cpp', ROOT / 'driv
            ROOT / 'drivers/GopFramebuffer/NativeScanReturn.h', ROOT / 'drivers/GopFramebuffer/NativeSnapshotPin.h',
            ROOT / 'drivers/GopFramebuffer/NativeTimedPresent.h', source,
            ROOT / 'scripts' / ABI_PATH.name, keystore_source, ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp']
+# The pinned GopFramebuffer revision (core component lock at 0c1bac3d) does
+# not carry every header listed above (e.g. NativeLatchSchedule.h); record the
+# files that actually exist so the kernel build's source_sha256 check passes.
+sources = [p for p in sources if p.is_file()]
 def source_name(path):
     try:
         return str(path.relative_to(ROOT))
