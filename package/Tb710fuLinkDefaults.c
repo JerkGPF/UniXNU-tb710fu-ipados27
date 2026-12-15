@@ -57,6 +57,8 @@ WEAK bool ml_static_mfree_prepare(uintptr_t, size_t) { return false; }
 WEAK unsigned int __llvm_profile_get_size_for_buffer_internal(void) { return 0; }
 WEAK int __llvm_profile_write_buffer_internal(char *) { return 0; }
 
+extern "C" int OSKextLoadKextWithIdentifier(const char *identifier);
+
 WEAK void native_tb710fu_gop_display_start(void)
 {
     // Gate D bring-up on CDC-only boards: the bsd_init offline probe runs
@@ -65,6 +67,15 @@ WEAK void native_tb710fu_gop_display_start(void)
     // live (or after its 8 s fallback / post-root settle deadline); run the
     // legacy probe and the late attach/start here so every step is visible on
     // the CDC console and msgbuf.
+    //
+    // The original prelinked IOMobileFramebufferLegacy class has its gMetaClass
+    // memory mapped by the fileset, but its C++ constructors only run when the
+    // owning kext is loaded. Without this call OSMetaClass::addInstance()
+    // recursed into the uninitialized base metaclass during doServiceMatch()
+    // and panicked at reserved->instances (x0 = gMetaClass, p112).
+    printf("TB710FU GopDisplay: loading IOMobileGraphicsFamily\n");
+    int loadStatus = OSKextLoadKextWithIdentifier("com.apple.iokit.IOMobileGraphicsFamily");
+    printf("TB710FU GopDisplay: IOMobileGraphicsFamily load=%d\n", loadStatus);
     printf("TB710FU GopDisplay: probe start\n");
     native_legacy_display_probe();
     printf("TB710FU GopDisplay: probe returned\n");
