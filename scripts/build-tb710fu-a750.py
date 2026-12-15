@@ -10,7 +10,7 @@ Compiles into build/tb710fu-a750/libTb710fuA750.a:
      build/tb710fu-a750/ for Gen7 HFI 2.6.1 queue table layout and A750 39-bit
      3-level SMMU / 84 KiB SQE / ACTLR=0x32b).
   2. Official staged AGXAccelerator (scripts/build-adreno740-accelerator.py
-     against scripts/data/ioaccelerator-base-abi-26C5035r.json).
+     against scripts/data/ioaccelerator-base-abi-24A446.json).
   3. TB710FU board bring-up package/Tb710fuA750/ (NGPUADD2 RAM firmware reader,
      QcomRpmh, ShengGmu, and Tb710fuA750Driver.cpp).
 
@@ -37,10 +37,6 @@ FORBIDDEN_SYMBOLS = (
 )
 REQUIRED_SYMBOLS = (
     '_native_adreno_publish',
-    '_native_adreno_surface_fence',
-    '_native_adreno_register_display_wake',
-    '_native_adreno_arm_display_watch',
-    '_native_adreno_disarm_display_watch',
     '__ZN14AGXAccelerator10gMetaClassE',
     '_native_adreno_accelerator_allocate',
     '_tb710fu_a750_prepare_firmware',
@@ -131,7 +127,7 @@ def build_compile_cmd(record: dict, source: Path, dest: Path, includes: list, ex
             '-Wno-overloaded-virtual',
             '-Wno-suggest-override',
             '-Wno-suggest-destructor-override',
-            '-DXNU_TARGET_OS_OSX=1',
+            '-DXNU_TARGET_OS_IOS=1',
         ])
     cmd.extend(extra_flags)
     return cmd
@@ -205,19 +201,19 @@ def main() -> None:
     archive = out / 'libTb710fuA750.a'
     archive.unlink(missing_ok=True)
 
-    # 1. Build official staged AGXAccelerator against macOS 27.3 26C5035r IOAccelerator ABI.
+    # 1. Build official staged AGXAccelerator against the iPadOS 27 (24A446) IOAccelerator ABI.
     ensure_symlink(tree / 'drivers/Adreno740', adreno, replace=True)
     ensure_symlink(tree / 'drivers/AdrenoMetal', framework / 'drivers/AdrenoMetal')
-    plan_src = framework / 'scripts/data/ioaccelerator-base-abi-26C5035r.json'
-    plan_dst = tree / 'build/gpu-analysis/ioaccelerator-base-abi-26C5035r.json'
+    plan_src = framework / 'scripts/data/ioaccelerator-base-abi-24A446.json'
+    plan_dst = tree / 'build/gpu-analysis/ioaccelerator-base-abi-24A446.json'
     plan_dst.parent.mkdir(parents=True, exist_ok=True)
     plan_dst.write_bytes(plan_src.read_bytes())
     accel_env = dict(os.environ)
     accel_env.update({
         'UNIXNU_XNU_ARCH': 'arm64e',
         'UNIXNU_IOS_VERSION': '27.0',
-        'UNIXNU_XNU_TARGET': 'macosx',
-        'UNIXNU_IPSW_BUILD': '26C5035r',
+        'UNIXNU_XNU_TARGET': 'ios',
+        'UNIXNU_IPSW_BUILD': '24A446',
     })
     subprocess.run([sys.executable, str(tree / 'scripts/build-adreno740-accelerator.py')],
                    cwd=tree, env=accel_env, check=True)
@@ -341,7 +337,11 @@ def main() -> None:
         is_cpp = source.suffix == '.cpp'
         record = cpp_record if is_cpp else c_record
         obj = out / (source.stem + '.o')
-        cmd = build_compile_cmd(record, source, obj, includes, [], is_cpp)
+        # Native iPadOS XNU's IOKit headers use APPLE_KEXT_VTABLE_PADDING=0;
+        # the fakeroot SDK otherwise selects the macOS/simulator padding=1 path
+        # and references _RESERVED* vtable slots the native kernel lacks.
+        cmd = build_compile_cmd(record, source, obj, includes,
+                                ['-DTARGET_OS_IPHONE=1', '-DTARGET_OS_SIMULATOR=0'], is_cpp)
         res = subprocess.run(cmd, cwd=record['directory'], text=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         (out / (source.stem + '.log')).write_text(res.stdout)

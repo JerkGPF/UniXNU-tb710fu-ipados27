@@ -59,6 +59,21 @@ WEAK int __llvm_profile_write_buffer_internal(char *) { return 0; }
 
 extern "C" int OSKextLoadKextWithIdentifier(const char *identifier);
 
+/* Gate D2: symbols the A750 archive weak-imports until its owning code is
+ * present. Weak defaults keep the XNU static link/prelink import table clean;
+ * a later strong definition (pmap patch / input archive) wins. */
+WEAK unsigned int native_pmap_user_mappings(uint32_t ppnum, void **first_pmap,
+                                            uint64_t *first_va, char *first_name)
+{
+    (void)ppnum;
+    if (first_pmap) *first_pmap = nullptr;
+    if (first_va) *first_va = 0;
+    if (first_name) first_name[0] = 0;
+    return 0;
+}
+WEAK void sheng_sched_note_gpu_client_thread(void) {}
+WEAK uint64_t tb710fu_touch_last_mach(void) { return 0; }
+
 WEAK void native_tb710fu_gop_display_start(void)
 {
     // Gate D bring-up on CDC-only boards: the bsd_init offline probe runs

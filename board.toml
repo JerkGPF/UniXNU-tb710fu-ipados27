@@ -83,6 +83,8 @@ archives = [
   "build-tb710fu-cdc-log.py",
   # Gate D1: iPadOS 24A446 display core (GopFramebuffer + 24A446 legacy ABI).
   "build-tb710fu-ipados-gop-display.py",
+  # Gate D2: A750/Adreno740 GPU driver against the iPadOS 24A446 accelerator ABI.
+  "build-tb710fu-a750.py",
 ]
 
 [kernel.prelink]

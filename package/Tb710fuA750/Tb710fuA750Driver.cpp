@@ -72,6 +72,7 @@ void native_adreno_set_restart(NativeAdrenoRestart, void *);
 void native_adreno_gpu_interrupt(uint32_t);
 uint32_t native_adreno_publish_stats(uint32_t *);
 bool native_adreno_fences(uint32_t *, uint32_t *);
+IOService *native_adreno_published_service(void);
 void tb710fu_a750_accelerator_init(void) __asm__("__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp");
 IOService *native_adreno_accelerator_allocate(void);
 unsigned native_adreno_accelerator_instance_size(void);
@@ -107,14 +108,14 @@ volatile uint32_t native_gpu_dcvs[15];
 // Official NativeAdrenoPublish.cpp declares these two strong symbols for optional
 // fb-gpu=1 presenter handoff. On TB710FU, GopDisplay stays in GOP CPU-present
 // mode (fb-gpu=0), where NativeGOPPresenter itself returns NotReady / nullptr.
-IOReturn native_gop_handoff_call(uint32_t op, task_t task, const void *in, size_t inSize,
+__attribute__((weak)) IOReturn native_gop_handoff_call(uint32_t op, task_t task, const void *in, size_t inSize,
                                  void *out, size_t outSize)
 {
     (void)op; (void)task; (void)in; (void)inSize; (void)out; (void)outSize;
     return kIOReturnNotReady;
 }
 
-IOMemoryDescriptor *native_gop_handoff_memory(void)
+__attribute__((weak)) IOMemoryDescriptor *native_gop_handoff_memory(void)
 {
     return nullptr;
 }
@@ -122,7 +123,7 @@ IOMemoryDescriptor *native_gop_handoff_memory(void)
 // Optional UFS pipeline-cache export hook (NativeAdrenoPublish.cpp declares it
 // weak_import, which static XNU ld requires resolved). Returning -1 matches the
 // absent-provider behavior when optional UFS BootLog export is disabled.
-int boot_log_export_put(uint32_t generation, uint32_t total, uint32_t offset,
+__attribute__((weak)) int boot_log_export_put(uint32_t generation, uint32_t total, uint32_t offset,
                         const void *data, uint32_t size)
 {
     (void)generation; (void)total; (void)offset; (void)data; (void)size;
@@ -1890,17 +1891,23 @@ IOReturn stagePublishGraphics()
     if (!vm || !platform || !hfiHealthy() || gCpRing.idle(&kRingClock, 20000u))
         return kIOReturnNotReady;
 
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
     const OSReturn kextRc = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGraphicsFamily");
+    const char *baseName = "IOAccelerator";
+#else
+    const OSReturn kextRc = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGPUFamily");
+    const char *baseName = "IOAcceleratorES";
+#endif
     if (kextRc != kOSReturnSuccess) {
-        snprintf(gRepGraphics, sizeof(gRepGraphics), "fail load-IOGraphicsFamily rc=%x", kextRc);
+        snprintf(gRepGraphics, sizeof(gRepGraphics), "fail load-%s rc=%x", baseName, kextRc);
         return kextRc;
     }
-    const OSSymbol *baseSym = OSSymbol::withCString("IOAccelerator");
+    const OSSymbol *baseSym = OSSymbol::withCString(baseName);
     const OSMetaClass *baseMeta = baseSym ? OSMetaClass::getMetaClassWithName(baseSym) : nullptr;
     OSSafeReleaseNULL(baseSym);
     if (!baseMeta || baseMeta->getClassSize() != 136u) {
-        snprintf(gRepGraphics, sizeof(gRepGraphics), "fail IOAccelerator meta=%p size=%u",
-                 baseMeta, baseMeta ? baseMeta->getClassSize() : 0u);
+        snprintf(gRepGraphics, sizeof(gRepGraphics), "fail %s meta=%p size=%u",
+                 baseName, baseMeta, baseMeta ? baseMeta->getClassSize() : 0u);
         return kIOReturnNotFound;
     }
 
@@ -1914,7 +1921,9 @@ IOReturn stagePublishGraphics()
     IOService *accel = native_adreno_accelerator_allocate();
     if (!accel || !accel->init() ||
         !accel->setProperty("MetalPluginName", "NativeAdrenoMetal") ||
-        !accel->setProperty("MetalPluginClassName", "NativeAdrenoMetalDevice")) {
+        !accel->setProperty("MetalPluginClassName", "NativeAdrenoMetalDevice") ||
+        !accel->setProperty("NativeSandboxGrantProcess", "*") ||
+        !accel->setProperty("IOGLBundleName", "AppleMetalOpenGLRenderer")) {
         OSSafeReleaseNULL(accel);
         return kIOReturnNoResources;
     }
@@ -1940,8 +1949,6 @@ IOReturn stagePublishGraphics()
         accel->release();
         return kr ? kr : kIOReturnNotReady;
     }
-    if (!accel->attach(platform)) { accel->release(); return kIOReturnNotAttached; }
-
     native_adreno_set_restart(gpuRestartHandler, nullptr);
     native_adreno_cp_aperture[0] = gScmApertureSupported;
     native_adreno_cp_aperture[1] = gScmApertureSupported ? static_cast<uint32_t>(gScmAperture) : UINT32_MAX;
@@ -1950,14 +1957,18 @@ IOReturn stagePublishGraphics()
                                timerKr == kIOReturnSuccess ? &gTimer : nullptr,
                                &gDeviceInfo, 39u, 36u);
     if (kr != kIOReturnSuccess) {
-        accel->detach(platform);
         accel->release();
         return kr;
     }
+    // On iPadOS the accelerator is published under IOGPUFamily's published
+    // service (the original Metal discovery path); fall back to the platform.
+    IOService *attachParent = native_adreno_published_service();
+    if (!attachParent) attachParent = platform;
+    if (!accel->attach(attachParent)) { accel->release(); return kIOReturnNotAttached; }
     gGraphicsLive = true;
     if (cpWrite32(&io, TB_CP_RBBM_INT_CLEAR_CMD, TB_CP_A750_GPU_IRQ_MASK) ||
         cpWrite32(&io, TB_CP_RBBM_INT_0_MASK, TB_CP_A750_GPU_IRQ_MASK) || io.barrier(io.cookie)) {
-        accel->detach(platform);
+        accel->detach(attachParent);
         accel->release();
         gGraphicsLive = false;
         return kIOReturnIOError;

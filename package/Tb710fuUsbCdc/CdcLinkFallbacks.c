@@ -62,21 +62,12 @@ tb710fu_ioreg_dump(const char *filter)
  *
  * native_tb710fu_gop_display_start, tb710fu_gop_display_report and
  * tb710fu_gop_frame_command come from the display archive
- * (libTb710fuGopDisplay.a: Tb710fuLinkDefaults.c / Tb710fuGopDisplayReport.c)
- * once build-tb710fu-ipados-gop-display.py is linked. Do not stub them here:
- * a strong no-op would win over the real weak definition and the display
- * would never start. A750 is still stubbed until its archive is ported.
+ * (libNativeLegacyDisplay.late.a: Tb710fuLinkDefaults.c /
+ * Tb710fuGopDisplayReport.c). The A750 archive now owns tb710fu_a750_start,
+ * tb710fu_a750_report, native_adreno_fences(_detail), surface_fence and the
+ * display-watch hooks; do not stub any of them here or they collide with the
+ * real strong definitions at kernel link.
  */
-
-void
-tb710fu_a750_start(void)
-{
-}
-
-void
-tb710fu_a750_report(void)
-{
-}
 
 /* ---- probes the display driver calls for other subsystems ---- */
 
@@ -117,58 +108,6 @@ boot_kthread_report_nth(const char *prefix, unsigned nth, char *name,
 	(void)out;
 	(void)size;
 	return 1;                       /* no matching kernel thread */
-}
-
-/* ---- AGX weak hooks used by NativeLegacyDisplay ---- */
-
-bool
-native_adreno_surface_fence(uint64_t first_pa, uint64_t mid_pa,
-    uint64_t last_pa, void *info)
-{
-	(void)first_pa;
-	(void)mid_pa;
-	(void)last_pa;
-	(void)info;
-	return false;
-}
-
-void
-native_adreno_register_display_wake(void (*callback)(void *), void *context)
-{
-	(void)callback;
-	(void)context;
-}
-
-void
-native_adreno_arm_display_watch(uint32_t r0_target, uint32_t r1_target,
-    uint32_t global_target, bool use_surface)
-{
-	(void)r0_target;
-	(void)r1_target;
-	(void)global_target;
-	(void)use_surface;
-}
-
-void
-native_adreno_disarm_display_watch(void)
-{
-}
-
-bool
-native_adreno_fences(uint32_t *submitted, uint32_t *retired)
-{
-	(void)submitted;
-	(void)retired;
-	return false;
-}
-
-bool
-native_adreno_fences_detail(uint32_t *a, uint32_t *b, uint32_t *c)
-{
-	(void)a;
-	(void)b;
-	(void)c;
-	return false;
 }
 
 /* ---- panel backlight ---- */

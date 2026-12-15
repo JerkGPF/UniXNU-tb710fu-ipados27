@@ -522,6 +522,7 @@ void native_legacy_display_late_probe(void);
 extern void native_keystore_probe(void);
 // TB710FU hardware entries. The sheng peripheral probes are not used on this
 // board; the matching TB710FU archives own those devices.
+extern "C" void tb710fu_a750_prepare_firmware(void);
 extern "C" void tb710fu_a750_start(void);
 extern "C" void tb710fu_wifi_probe(void);
 extern "C" void tb710fu_bluetooth_probe(void);
@@ -602,9 +603,24 @@ void busyReport(void *, wait_result_t) {
 }  // namespace
 
 void native_legacy_display_late_probe(void) {
+    // The early bsd_autoconf call happens while the NGPUADD2 RAM addon is still
+    // mapped (before launchd/kern_exec releases it). Extract/verify the GPU
+    // firmware now; keep all hardware bring-up for the CDC display thread so a
+    // fault remains visible over COM5 and the CDC channel is already up.
+    if (!pendingLegacyDisplay) {
+        // bsd_autoconf, before launchd: publish the owned AppleKeyStore
+        // (offline-key-events=1, aks=1) so MobileKeyBag's early keybag task
+        // finds the service, and extract the GPU firmware while the
+        // NGPUADD2 boot addon is still mapped.
+        native_keystore_probe();
+        tb710fu_a750_prepare_firmware();
+        native_legacy_display_checkpoint();
+        return;
+    }
     {thread_t thread = nullptr; if (kernel_thread_start(busyReport, nullptr, &thread) == KERN_SUCCESS) thread_deallocate(thread);}
     native_keystore_probe();
     // TB710FU hardware entries; each is provided by its own archive.
+    tb710fu_a750_prepare_firmware();
     tb710fu_a750_start();
     tb710fu_wifi_probe();
     tb710fu_bluetooth_probe();
