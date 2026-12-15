@@ -14,7 +14,7 @@ CONFIG_XNU_ARMVIRT_PLATFORM=n
 # tablet has (no physical UART), so it must be force-loaded: the kernel's
 # bsd_init hook calls tb710fu_cdc_start() strongly at vfsinit, and the console
 # tap calls tb710fu_cdc_log_tap_putc() from _cnputc/serial_putc.
-CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/tb710fu-cdc-log/libTb710fuCdcLog.a -Wl,-force_load,{tree}/build/sheng-source-storage/libShengSourceStorage.a -Wl,-force_load,{tree}/build/tb710fu-a750/libTb710fuA750.a"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/tb710fu-cdc-log/libTb710fuCdcLog.a -Wl,-force_load,{tree}/build/sheng-source-storage/libShengSourceStorage.a -Wl,-force_load,{tree}/build/tb710fu-a750/libTb710fuA750.a -Wl,-force_load,{tree}/build/tb710fu-input/libTb710fuInput.a"
 # The -DXNU_TB710FU_* macros are the C preprocessor switches the device patches
 # are written against; CONFIG_XNU_* above are build-time switches and are NOT a
 # substitute (they become XNU_* environment variables, not -D flags).
