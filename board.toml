@@ -413,6 +413,8 @@ appsync = true
 # report's "5 GiB / 0x140000000" refers to the older 1ec0f48; do NOT regress either
 # value to the failed 3 GiB experiment. Reconcile 5 vs 6 GiB at bring-up from DarwinBoot logs.
 chip_id = "0x8142"
+packed_data_ramdisk = true
+persistent_data = true
 owned_memory_size = "0x180000000"
 owned_memory_excluded_ranges = 64
 owned_memory_outside_ranges = 64

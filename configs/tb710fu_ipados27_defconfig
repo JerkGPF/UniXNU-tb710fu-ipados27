@@ -45,8 +45,10 @@ CONFIG_XNU_OWNER_CACHE_STARTUP=y
 CONFIG_XNU_OWNER_BOOT_MANIFEST=y
 CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
 
-# BOOTSTRAP placeholder UUID (stage 1). --init-data regenerates the Data seed and
-# runtime.py rewrites out/.../.config to the real UUID; kernel is then rebuilt.
+# Gate B: owner Data volume. The UUID is bound to the preserved installation seed
+# (data.dbr sha256 4b69c302…, APFS volume 547160A0-D02C-4DBE-A52E-8533A76FE214).
+CONFIG_XNU_OWNER_DATA_MOUNT=y
+CONFIG_XNU_OWNER_DATA_VOLUME_UUID="547160A0-D02C-4DBE-A52E-8533A76FE214"
 
 CONFIG_XNU_BOOT_PROGRESS=n
 CONFIG_XNU_NATIVE_ADRENO=n
