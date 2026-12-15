@@ -1,0 +1,400 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 1379ee0..7aca483 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -84,6 +84,10 @@
+ 
+ #include <sys/cdefs.h>
+ #include <sys/param.h>
++/* TB710FU exec trace (diagnostic): persist the kernel ring after each milestone so the
++ * last reached step survives a hang in the launchd exec path (patch 0050). */
++extern void boot_log_trace_snap(void) __attribute__((weak_import));
++#define TB_EXEC_TRACE(...) do { printf(__VA_ARGS__); if (&boot_log_trace_snap) boot_log_trace_snap(); } while (0)
+ #include <sys/systm.h>
+ #include <sys/filedesc.h>
+ #include <sys/kernel.h>
+@@ -1943,6 +1947,7 @@ exec_mach_imgact(struct image_params *imgp)
+ 	boolean_t               reslide = FALSE;
+ 	char *                  userspace_coredump_name = NULL;
+ 
++	TB_EXEC_TRACE("exec-trace: mach_imgact enter pid=%d\n", proc_getpid(p));
+ 	/*
+ 	 * make sure it's a Mach-O 1.0 or Mach-O 2.0 binary; the difference
+ 	 * is a reserved field on the end, so for the most part, we can
+@@ -2079,6 +2084,7 @@ grade:
+ 	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile enter");
+ 	lret = load_machfile(imgp, mach_header, thread, &map, &load_result);
+ 	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
++	TB_EXEC_TRACE("exec-trace: load_machfile -> %d\n", lret);
+ 	if (lret != LOAD_SUCCESS) {
+ 		error = load_return_to_errno(lret);
+ 
+@@ -2345,6 +2351,7 @@ grade:
+ 		goto badtoolate;
+ 	}
+ 
++	TB_EXEC_TRACE("exec-trace: vm_map_exec -> %d\n", error);
+ 	/*
+ 	 * Close file descriptors which specify close-on-exec.
+ 	 */
+@@ -2354,7 +2361,9 @@ grade:
+ 	/*
+ 	 * deal with set[ug]id.
+ 	 */
++	TB_EXEC_TRACE("exec-trace: exec_handle_sugid enter\n");
+ 	error = exec_handle_sugid(imgp);
++	TB_EXEC_TRACE("exec-trace: exec_handle_sugid -> %d\n", error);
+ 	if (error) {
+ 		KERNEL_DEBUG_CONSTANT(BSDDBG_CODE(DBG_BSD_PROC, BSD_PROC_EXITREASON_CREATE) | DBG_FUNC_NONE,
+ 		    proc_getpid(p), OS_REASON_EXEC, EXEC_EXIT_REASON_SUGID_FAILURE, 0, 0);
+@@ -2409,6 +2418,7 @@ grade:
+ 		goto badtoolate;
+ 	}
+ 
++	TB_EXEC_TRACE("exec-trace: activate_exec_state -> %d\n", lret);
+ 	/*
+ 	 * deal with voucher on exec-calling thread.
+ 	 */
+@@ -2439,6 +2449,7 @@ grade:
+ 		goto badtoolate;
+ 	}
+ 
++	TB_EXEC_TRACE("exec-trace: after create_unix_stack\n");
+ 	/*
+ 	 * The load result will have already been munged by AMFI to include the
+ 	 * platform binary flag if boot-args dictated it (AMFI will mark anything
+@@ -2892,6 +2903,7 @@ badtoolate:
+ 	}
+ 
+ done:
++	TB_EXEC_TRACE("exec-trace: mach_imgact done error=%d\n", error);
+ 	if (load_result.threadstate) {
+ 		kfree_data(load_result.threadstate, load_result.threadstate_sz);
+ 		load_result.threadstate = NULL;
+@@ -2956,6 +2968,7 @@ static int
+ exec_activate_image(struct image_params *imgp)
+ {
+ 	struct nameidata *ndp = NULL;
++	TB_EXEC_TRACE("exec-trace: activate enter\n");
+ 	const char *excpath;
+ 	int error;
+ 	int resid;
+@@ -2998,6 +3011,7 @@ again:
+ 		}
+ 		goto bad_notrans;
+ 	}
++	TB_EXEC_TRACE("exec-trace: namei ok vp=%p\n", ndp->ni_vp);
+ 	imgp->ip_ndp = ndp;     /* successful namei(); call nameidone() later */
+ 	imgp->ip_vp = ndp->ni_vp;       /* if set, need to vnode_put() at some point */
+ 
+@@ -3021,6 +3035,7 @@ again:
+ 	}
+ 
+ 	error = exec_check_permissions(imgp);
++	TB_EXEC_TRACE("exec-trace: check_permissions -> %d\n", error);
+ 	if (error) {
+ 		goto bad;
+ 	}
+@@ -3039,6 +3054,7 @@ again:
+ 		goto bad;
+ 	}
+ 
++	TB_EXEC_TRACE("exec-trace: first page read -> %d resid=%d\n", error, resid);
+ 	if (resid) {
+ 		memset(imgp->ip_vdata + (PAGE_SIZE - resid), 0x0, resid);
+ 	}
+@@ -3050,6 +3066,7 @@ encapsulated_binary:
+ 		goto bad;
+ 	}
+ 	error = -1;
++	TB_EXEC_TRACE("exec-trace: image activator enter\n");
+ 	for (i = 0; error == -1 && execsw[i].ex_imgact != NULL; i++) {
+ 		error = (*execsw[i].ex_imgact)(imgp);
+ 
+@@ -3107,6 +3124,7 @@ encapsulated_binary:
+ 		}
+ 	}
+ 
++	TB_EXEC_TRACE("exec-trace: image activator -> %d\n", error);
+ 	if (error == -1) {
+ 		error = ENOEXEC;
+ 	} else if (error == 0) {
+@@ -6133,6 +6151,7 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 	 * as 0 and pretends the call succeeded.
+ 	 */
+ 	error = exec_activate_image(imgp);
++	TB_EXEC_TRACE("exec-trace: exec_activate_image -> %d\n", error);
+ 	/* thread and task ref returned for vfexec case */
+ 
+ 	if (imgp->ip_new_thread != NULL) {
+@@ -6152,6 +6171,7 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 		/* proc ref returned */
+ 		should_release_proc_ref = TRUE;
+ 	}
++	TB_EXEC_TRACE("exec-trace: task switched err=%d\n", error);
+ 
+ 	kauth_cred_unref(&context.vc_ucred);
+ 
+@@ -6192,7 +6212,9 @@ __mac_execve(proc_t p, struct __mac_execve_args *uap, int32_t *retval __unused)
+ 		 * Similarly, this must happen after resettextvp.
+ 		 */
+ 		ipc_task_enable(new_task);
++		TB_EXEC_TRACE("exec-trace: process_signature enter\n");
+ 		error = process_signature(p, imgp);
++		TB_EXEC_TRACE("exec-trace: process_signature -> %d\n", error);
+ 	}
+ 
+ 
+@@ -6374,6 +6396,7 @@ exit_with_error:
+ 		proc_rele(p);
+ 	}
+ 
++	TB_EXEC_TRACE("exec-trace: execve end error=%d done=%d\n", error, exec_done);
+ 	uthread_set_exec_data(current_uthread(), NULL);
+ 	kfree_type(typeof(*__execve_data), __execve_data);
+ 
+@@ -7464,7 +7487,9 @@ exec_check_permissions(struct image_params *imgp)
+ 	}
+ 
+ #if CONFIG_MACF
++	TB_EXEC_TRACE("exec-trace: mac_vnode_check_exec enter %s\n", vp->v_name);
+ 	error = mac_vnode_check_exec(imgp->ip_vfs_context, vp, imgp);
++	TB_EXEC_TRACE("exec-trace: mac_vnode_check_exec -> %d\n", error);
+ 	if (error) {
+ 		return error;
+ 	}
+@@ -7477,8 +7502,10 @@ exec_check_permissions(struct image_params *imgp)
+ 		action |= KAUTH_VNODE_READ_DATA;
+ 	}
+ 	if ((error = vnode_authorize(vp, NULL, action, imgp->ip_vfs_context)) != 0) {
++		TB_EXEC_TRACE("exec-trace: vnode_authorize -> %d\n", error);
+ 		return error;
+ 	}
++	TB_EXEC_TRACE("exec-trace: vnode_authorize -> 0\n");
+ 
+ #if 0
+ 	/* Don't let it run if anyone had it open for writing */
+@@ -8995,6 +9022,7 @@ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path,
+ 	assert(p);
+ 	assert(scratch_addr);
+ 	assert(path);
++	TB_EXEC_TRACE("exec-trace: load_init_program_at_path %s\n", path);
+ 
+ 	/*
+ 	 * Copy out program name.
+@@ -9064,7 +9092,9 @@ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path,
+ 	 */
+ 	set_security_token(p, proc_ucred_unsafe(p));
+ 
+-	return execve(p, &init_exec_args, retval);
++	int exec_error = execve(p, &init_exec_args, retval);
++	TB_EXEC_TRACE("exec-trace: execve returned %d path=%s\n", exec_error, path);
++	return exec_error;
+ }
+ 
+ static const char * init_programs[] = {
+@@ -9128,6 +9158,7 @@ load_init_program(proc_t p)
+ 	boot_progress_stage("SystemOS mount enter");
+ 	int cache_error = native_owner_cache_prepare(p, (user_addr_t)scratch_addr, &init_envp);
+ 	boot_progress_stage("SystemOS mount returned");
++	TB_EXEC_TRACE("exec-trace: cache_prepare -> %d\n", cache_error);
+ 	if (cache_error) panic("offline owner SystemOS mount failed: %d", cache_error);
+ #endif
+ #if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
+@@ -9644,6 +9675,7 @@ process_signature(proc_t p, struct image_params *imgp)
+ 	const int vfexec = 0;
+ 	os_reason_t signature_failure_reason = OS_REASON_NULL;
+ 
++	TB_EXEC_TRACE("exec-trace: process_signature body csflags=%x macret=%d\n", imgp->ip_csflags, imgp->ip_mac_return);
+ 	/*
+ 	 * Override inherited code signing flags with the
+ 	 * ones for the process that is being successfully
+@@ -9688,10 +9720,12 @@ process_signature(proc_t p, struct image_params *imgp)
+ 
+ 	/* call the launch constraints hook */
+ 	os_reason_t launch_constraint_reason;
++	TB_EXEC_TRACE("exec-trace: launch_constraints enter\n");
+ 	if ((error = mac_proc_check_launch_constraints(p, imgp, &launch_constraint_reason)) != 0) {
+ 		signature_failure_reason = launch_constraint_reason;
+ 		goto done;
+ 	}
++	TB_EXEC_TRACE("exec-trace: launch_constraints -> 0\n");
+ 
+ 	/*
+ 	 * Reject when there's subsystem root path set, but the image is restricted, and doesn't require
+@@ -9750,6 +9784,7 @@ process_signature(proc_t p, struct image_params *imgp)
+ 
+ 	/* If the code signature came through the image activation path, we skip the
+ 	 * taskgated / externally attached path. */
++	TB_EXEC_TRACE("exec-trace: process_signature CS_SIGNED=%d\n", (imgp->ip_csflags & CS_SIGNED) != 0);
+ 	if (imgp->ip_csflags & CS_SIGNED) {
+ 		error = 0;
+ 		goto done;
+@@ -9841,6 +9876,7 @@ process_signature(proc_t p, struct image_params *imgp)
+ 	}
+ 
+ done:
++	TB_EXEC_TRACE("exec-trace: process_signature done error=%d\n", error);
+ 	if (0 == error) {
+ 		/*
+ 		 * Update the new process's signature-dependent process state.
+@@ -9848,7 +9884,9 @@ done:
+ 		 */
+ 
+ 		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec process signature enter");
++		TB_EXEC_TRACE("exec-trace: proc_process_signature enter\n");
+ 		error = proc_process_signature(p, &signature_failure_reason);
++		TB_EXEC_TRACE("exec-trace: proc_process_signature -> %d\n", error);
+ 		boot_progress_process_stage(proc_getpid(p),p->p_name,error ? "exec process signature REFUSED" : "exec process signature accepted");
+ 	}
+ 
+@@ -9859,7 +9897,9 @@ done:
+ 		 * but for the main thread the signature was not yet attached
+ 		 * at that time.
+ 		 */
++		TB_EXEC_TRACE("exec-trace: thread_process_signature enter\n");
+ 		kr = thread_process_signature(imgp->ip_new_thread, proc_get_task_raw(p));
++		TB_EXEC_TRACE("exec-trace: thread_process_signature -> %d\n", kr);
+ 
+ 		if (kr != KERN_SUCCESS) {
+ 			error = EINVAL;
+diff --git a/bsd/kern/mach_loader.c b/bsd/kern/mach_loader.c
+index 18cc33d..25fc9cc 100644
+--- a/bsd/kern/mach_loader.c
++++ b/bsd/kern/mach_loader.c
+@@ -38,6 +38,10 @@
+  */
+ 
+ #include <sys/param.h>
++/* TB710FU exec trace (diagnostic): persist the kernel ring after each milestone so the
++ * last reached step survives a hang in the launchd exec path (patch 0050). */
++extern void boot_log_trace_snap(void) __attribute__((weak_import));
++#define TB_EXEC_TRACE(...) do { printf(__VA_ARGS__); if (&boot_log_trace_snap) boot_log_trace_snap(); } while (0)
+ #include <sys/vnode_internal.h>
+ #include <sys/uio.h>
+ #include <sys/namei.h>
+@@ -875,9 +879,11 @@ load_machfile(
+ 	result->is_64bit_addr = ((imgp->ip_flags & IMGPF_IS_64BIT_ADDR) == IMGPF_IS_64BIT_ADDR);
+ 	result->is_64bit_data = ((imgp->ip_flags & IMGPF_IS_64BIT_DATA) == IMGPF_IS_64BIT_DATA);
+ 
++	TB_EXEC_TRACE("exec-trace: load_machfile depth0 enter %s\n", vp->v_name);
+ 	lret = parse_machfile(vp, map, thread, header, file_offset, macho_size,
+ 	    0, aslr_page_offset, dyld_aslr_page_offset, result,
+ 	    NULL, imgp);
++	TB_EXEC_TRACE("exec-trace: parse_machfile -> %d\n", lret);
+ 
+ 	if (lret != LOAD_SUCCESS) {
+ 		imgp->ip_free_map = map;
+@@ -1301,6 +1307,8 @@ parse_machfile(
+ 	}
+ 
+ 	depth++;
++	TB_EXEC_TRACE("exec-trace: parse enter depth=%d filetype=%u cputype=%x name=%s\n",
++	    depth, header->filetype, header->cputype, vp->v_name);
+ 
+ 	/*
+ 	 * Set CS_NO_UNTRUSTED_HELPERS by default; load_dylinker and load_rosetta
+@@ -1762,6 +1770,7 @@ parse_machfile(
+ 				 *  load signatures & store in uip
+ 				 *  set VM object "signed_pages"
+ 				 */
++				TB_EXEC_TRACE("exec-trace: load_code_signature enter %s\n", vp->v_name);
+ 				ret = load_code_signature(
+ 					(struct linkedit_data_command *) lcp,
+ 					vp,
+@@ -1784,6 +1793,8 @@ parse_machfile(
+ 				} else {
+ 					got_code_signatures = TRUE;
+ 				}
++				TB_EXEC_TRACE("exec-trace: load_code_signature -> %d got=%d csflags=%x\n",
++				    ret, got_code_signatures, result->csflags);
+ 
+ 				if (got_code_signatures) {
+ 					unsigned tainted = CS_VALIDATE_TAINTED;
+@@ -1950,8 +1961,10 @@ parse_machfile(
+ 			 * load the dylinker, and slide it by the independent DYLD ASLR
+ 			 * offset regardless of the PIE-ness of the main binary.
+ 			 */
++			TB_EXEC_TRACE("exec-trace: load_dylinker enter depth=%d\n", depth);
+ 			ret = load_dylinker(dlp, header->cputype, map, thread, depth,
+ 			    dyld_aslr_offset, result, imgp);
++			TB_EXEC_TRACE("exec-trace: load_dylinker -> %d depth=%d\n", ret, depth);
+ 		}
+ 
+ #if CONFIG_ROSETTA
+@@ -1994,6 +2007,7 @@ parse_machfile(
+ 		ret = LOAD_BADMACHO_UPX;
+ 	}
+ 
++	TB_EXEC_TRACE("exec-trace: parse exit depth=%d ret=%d\n", depth, ret);
+ 	kfree_data(addr, alloc_size);
+ 
+ 	return ret;
+@@ -3788,6 +3802,7 @@ load_code_signature(
+ 
+ 	addr = 0;
+ 	blob = NULL;
++	TB_EXEC_TRACE("exec-trace: load_code_signature body %s\n", vp->v_name);
+ 
+ 	cpusubtype &= ~CPU_SUBTYPE_MASK;
+ 
+@@ -3884,7 +3899,8 @@ load_code_signature(
+ 		goto out;
+ 	}
+ 
+-	if (ubc_cs_blob_add(vp,
++	TB_EXEC_TRACE("exec-trace: ubc_cs_blob_add enter %s\n", vp->v_name);
++	int cs_add_result = ubc_cs_blob_add(vp,
+ 	    result->ip_platform,
+ 	    cputype,
+ 	    cpusubtype,
+@@ -3894,7 +3910,9 @@ load_code_signature(
+ 	    imgp,
+ 	    0,
+ 	    &blob,
+-	    CS_BLOB_ADD_ALLOW_MAIN_BINARY)) {
++	    CS_BLOB_ADD_ALLOW_MAIN_BINARY);
++	TB_EXEC_TRACE("exec-trace: ubc_cs_blob_add -> %d\n", cs_add_result);
++	if (cs_add_result) {
+ 		if (addr) {
+ 			ubc_cs_blob_deallocate(addr, blob_size);
+ 			addr = 0;
+@@ -3912,6 +3930,7 @@ load_code_signature(
+ 
+ 	ret = LOAD_SUCCESS;
+ out:
++	TB_EXEC_TRACE("exec-trace: load_code_signature exit %s ret=%d\n", vp->v_name, ret);
+ 	if (ret == LOAD_SUCCESS) {
+ 		if (blob == NULL) {
+ 			panic("success, but no blob!");
+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
+index 8ae337d..95940ab 100644
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -38,6 +38,10 @@
+ 
+ #include <sys/types.h>
+ #include <sys/param.h>
++/* TB710FU exec trace (diagnostic): persist the kernel ring after each milestone so the
++ * last reached step survives a hang in the launchd exec path (patch 0050). */
++extern void boot_log_trace_snap(void) __attribute__((weak_import));
++#define TB_EXEC_TRACE(...) do { printf(__VA_ARGS__); if (&boot_log_trace_snap) boot_log_trace_snap(); } while (0)
+ #include <sys/systm.h>
+ #include <sys/lock.h>
+ #include <sys/mman.h>
+@@ -4875,6 +4879,7 @@ ubc_cs_blob_add(
+ 	unsigned int cs_flags = tmp_blob.csb_flags;
+ 	unsigned int signer_type = tmp_blob.csb_signer_type;
+ 
++	TB_EXEC_TRACE("exec-trace: mac_vnode_check_signature enter %s\n", vp->v_name);
+ 	error = mac_vnode_check_signature(
+ 		vp,
+ 		&tmp_blob,
+@@ -4883,6 +4888,7 @@ ubc_cs_blob_add(
+ 		&signer_type,
+ 		flags,
+ 		platform);
++	TB_EXEC_TRACE("exec-trace: mac_vnode_check_signature -> %d\n", error);
+ 
+ 	if (error != 0) {
+ 		printf("validation of code signature failed through MACF policy: %d\n", error);

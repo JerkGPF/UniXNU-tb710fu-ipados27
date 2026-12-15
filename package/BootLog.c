@@ -487,10 +487,11 @@ static char boot_log_reset_probe_text[240], boot_log_reset_result[120], boot_log
 struct boot_log_msgbuf {int msg_magic, msg_size, msg_bufx, msg_bufr; char *msg_bufc;};
 extern struct boot_log_msgbuf *msgbufp;
 
-/* 250 ms until the launchd hand-off is understood: p91's only round landed at 14.2 s and the
- * next one (16.2 s) never happened, with no panic flush and no second slot, so the interesting
- * 1.5 s before it is invisible. A finer round also shows whether the writer itself is blocked. */
-enum {LogBlock = 4096, LogMsgFirst = 1, LogMsgBlocks = 32, LogSlotFirst = 33, LogSlotBlocks = 16, LogPeriodMs = 250, LogMaxErrors = 3,
+/* 50 ms: the p91 (2 s) and p93 (250 ms) windows stop within a few rounds of the launchd
+ * hand-off, so the round that should hold the last messages before a stall never runs. A
+ * 50 ms round keeps a ~2-6% writer load while leaving at most 50 ms of ring uncommitted;
+ * the XNU exec trace points additionally call boot_log_trace_snap() synchronously. */
+enum {LogBlock = 4096, LogMsgFirst = 1, LogMsgBlocks = 32, LogSlotFirst = 33, LogSlotBlocks = 16, LogPeriodMs = 50, LogMaxErrors = 3,
       LogExportStage = 64};   // export bytes staged per write: 256 KiB
 
 
@@ -3341,3 +3342,19 @@ void boot_log_tick(unsigned now) {
   thread_t thread;
   if (kernel_thread_start_priority(writer, 0, BASEPRI_KERNEL, &thread) == KERN_SUCCESS) thread_deallocate(thread);
 }
+
+/* Diagnostic: persist the message ring now into two slots the writer does not reach for 507
+ * rounds (507/508), so a hang between writer rounds still leaves the kernel messages printed
+ * up to this point on the medium. The writer's header and message area are not touched; the
+ * XNU exec trace points call this through a weak import right after their printf. */
+void boot_log_trace_snap(void) {
+  struct boot_log_header *live = boot_log_live;
+  if (boot_log_state != 2 || !live || !boot_log_panic_buffer || !&native_ufs_log_write) return;
+  const uint32_t n = copy_msgbuf(boot_log_panic_buffer);
+  if (!n) return;
+  const uint64_t first = LogSlotFirst + 507ULL * LogSlotBlocks;
+  native_ufs_log_write(first, LogSlotBlocks, boot_log_panic_buffer);
+  native_ufs_log_write(first + LogSlotBlocks, LogSlotBlocks, boot_log_panic_buffer + (uint64_t)LogSlotBlocks * LogBlock);
+  if (&native_ufs_log_sync) native_ufs_log_sync();
+}
+
