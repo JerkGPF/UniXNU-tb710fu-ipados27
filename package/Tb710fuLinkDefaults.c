@@ -57,4 +57,23 @@ WEAK unsigned int __llvm_profile_get_size_for_buffer_internal(void) { return 0; 
 WEAK int __llvm_profile_write_buffer_internal(char *) { return 0; }
 
 WEAK void native_tb710fu_gop_display_start(void) { native_legacy_display_late_probe(); }
+
+/* GopFramebuffer's NativeLegacyDisplay.cpp imports these strong from the
+ * diagnostic trace package; without A750 (whose NativeAdrenoPublish.o owns the
+ * real ones) an iPadOS display-only build needs weak no-op defaults. */
+WEAK int native_gpu_trace_enabled(void) { return 0; }
+WEAK void native_gpu_trace_record(uint32_t event, uint32_t pid,
+                                  const uint64_t *values, uint32_t count)
+{
+    (void)event;
+    (void)pid;
+    (void)values;
+    (void)count;
+}
+WEAK uint32_t native_gpu_trace_snapshot(void *out, uint32_t bytes)
+{
+    (void)out;
+    (void)bytes;
+    return 0;
+}
 }
