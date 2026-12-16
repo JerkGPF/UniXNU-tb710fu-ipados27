@@ -68,3 +68,7 @@
 # it, so watchdogd stayed enabled and spindump SIGKILLed the user session ~10 min into
 # boot. Apply the launchd job policy after the Data mount, before init is exec'd.
 0056-tb710fu-boot-watchdog-policy.patch
+
+# BootWatchdogPolicy.c builds the always-on switches into PE_builtin_boot_args;
+# this makes pexpert/gen/bootargs.c fall back to that string after the command line.
+0057-tb710fu-builtin-boot-args.patch
