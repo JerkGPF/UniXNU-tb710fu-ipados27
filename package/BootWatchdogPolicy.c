@@ -69,7 +69,13 @@ static const char lite_jobs[]=
 // vmm-hide names the processes that read kern.hv_vmm_present as 0 (UniXNU's macos-vmm-present-proc-filter patch; AMFI and every
 // other reader still see /defaults/vmm-present): the Apple ID daemons adid, fairplayd, fairplaydeviceidentityd and akd then take the
 // FairPlayIOKit and Anisette paths of a physical Mac. A kernel without the patch ignores it.
-char PE_builtin_boot_args[]="owner-staged-apps=1 owner-dataprotect=1 uefi-watchdog=1 disable-jobs=com.apple.cameracaptured sched_preemption_disable_debug_mode=0 interrupt-masked-debug-mode=0 validation_disables=0x11040"
+// TB710FU iPadOS: 0057 makes pexpert/gen/bootargs.c read this string after the command line.
+// Disabled jobs: sheng builtin (cameracaptured) + sheng lite crash/respawn-loop group seen in the
+// 2026-12-16 16:29 p120b log (locationd/identityservicesd/CommCenter/fairplayd.A2/passd/coreduetd)
+// + the spindump kill (p121 payload disable-jobs=com.apple.spindump, merged here so the builtin
+// list is the single place). No uefi-watchdog / owner-* here: this board kernel has no reader/
+// does not take over the firmware watchdog yet.
+char PE_builtin_boot_args[]="sched_preemption_disable_debug_mode=0 interrupt-masked-debug-mode=0 disable-jobs=com.apple.cameracaptured,com.apple.coreduetd,com.apple.fairplayd.A2,com.apple.passd,com.apple.spindump,com.apple.locationd,com.apple.identityservicesd,com.apple.CommCenter"
 #if XNU_TARGET_OS_OSX
     " timebase-user=1 cs-lazy=1 keyboard-lone=1 armcpu-edge=1 boot-payload-release=1 thermal=1 thermal-ms=100 thermal-level=1 cpufreq-boost=1 board-clock=7 gpu-pool=0 acm_fastsim=1"
     " vmm-hide=adid,fairplayd,fairplaydeviceidentityd,akd"
