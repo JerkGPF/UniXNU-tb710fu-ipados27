@@ -253,35 +253,11 @@ tb710fu_wifi_cdc_command(const char *arg)
 	(void)arg;
 }
 
-/* ---- shell file helpers ---- */
-
-int
-tb710fu_shell_cat(const char *path)
-{
-	(void)path;
-	return -1;
-}
-
-int
-tb710fu_shell_ls(const char *path)
-{
-	(void)path;
-	return -1;
-}
-
-int
-tb710fu_shell_stat(const char *path)
-{
-	(void)path;
-	return -1;
-}
-
-int
-tb710fu_shell_tail(const char *args)
-{
-	(void)args;
-	return -1;
-}
+/* ---- shell file helpers ----
+ *
+ * tb710fu_shell_ls/cat/stat/tail are real VFS implementations in
+ * package/Tb710fuShell.c, compiled into this archive with the BSD compile
+ * record. Only the per-thread CPU accounting verb stays a stub. */
 
 int
 tb710fu_shell_threads(const char *args)

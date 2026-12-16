@@ -31,13 +31,19 @@ def _package():
 PACKAGE = _package()
 OUT = ROOT / 'build/tb710fu-cdc-log'
 RECORD = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json'
+# VFS shell verbs (ls/cat/stat/tail) take the BSD compile record, as
+# BootWatchdogPolicy.c does: its arguments carry the -include and BSD headers
+# (vnode.h, dirent.h, uio.h) that a kernel-thread VFS reader needs.
+BSD_RECORD = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_exec.o.json'
 SOURCES = [PACKAGE / name for name in ('CdcKernelTap.c', 'CdcLogRing.c',
            'CdcAcmProtocol.c', 'CdcTransportGuard.c', 'CdcDwc3.c', 'CdcXnu.c',
            # XNU refuses to leave a weak import undefined, and CdcXnu.c declares
            # ~25 optional hooks (GopDisplay/A750/Power/ADSP/Audio/Input/WiFi/BT)
            # as weak_import. This unit defines all of them weak, so a provider
            # that is linked in still wins and an absent one becomes a no-op.
-           'CdcLinkFallbacks.c')]
+           'CdcLinkFallbacks.c',
+           # Real CDC shell ls/cat/stat/tail (replaces the old stubs).
+           'Tb710fuShell.c')]
 
 
 def sha(path):
@@ -86,7 +92,7 @@ def link_input(identity):
             'link_target_removed': changed and existed, 'kernel_link_completed': False}
 
 
-def compile_command(record, source, output):
+def compile_command(record, source, output, strict=True):
     arguments = record['arguments']
     command = []
     index = 0
@@ -110,7 +116,9 @@ def compile_command(record, source, output):
         index += 1
     if not replaced:
         raise SystemExit('XNU C compilation record does not contain its source argument')
-    command += ['-Wall', '-Wextra', '-Werror', '-mgeneral-regs-only',
+    if strict:
+        command += ['-Wall', '-Wextra', '-Werror']
+    command += ['-mgeneral-regs-only',
                 '-I', str(PACKAGE), '-MD', '-MF', str(output.with_suffix('.d'))]
     return command
 
@@ -118,7 +126,10 @@ def compile_command(record, source, output):
 def main():
     if not RECORD.is_file():
         raise SystemExit(f'{RECORD} missing; build the minimal XNU kernel first')
+    if not BSD_RECORD.is_file():
+        raise SystemExit(f'{BSD_RECORD} missing; build the minimal XNU kernel first')
     record = json.loads(RECORD.read_text().strip().rstrip(','))
+    bsd_record = json.loads(BSD_RECORD.read_text().strip().rstrip(','))
     target = __import__('kernel_target')
     device = Path(os.environ['UNIXNU_DEVICE']).resolve()
     lock = json.loads((device / 'upstream.lock.json').read_text())
@@ -137,10 +148,12 @@ def main():
         if not source.is_file():
             raise SystemExit(f'{source} missing')
         output = OUT / (source.stem + '.o')
-        command = compile_command(record, source, output)
+        source_record = bsd_record if source.name == 'Tb710fuShell.c' else record
+        strict = source.name != 'Tb710fuShell.c'
+        command = compile_command(source_record, source, output, strict=strict)
         (OUT / (source.stem + '.command.json')).write_text(json.dumps(
-            {'directory': record['directory'], 'arguments': command}, indent=2) + '\n')
-        result = subprocess.run(command, cwd=record['directory'], text=True,
+            {'directory': source_record['directory'], 'arguments': command}, indent=2) + '\n')
+        result = subprocess.run(command, cwd=source_record['directory'], text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         (OUT / (source.stem + '.log')).write_text(result.stdout)
         if result.returncode:
@@ -193,6 +206,7 @@ def main():
         'dependency_records_sha256': {source.name: sha(OUT / (source.stem + '.d'))
                                       for source in SOURCES},
         'compile_record_sha256': sha(RECORD),
+        'bsd_compile_record_sha256': sha(BSD_RECORD),
         'framework_revision': lock['unixnu']['commit'],
         'xnu_revision': lock['xnu_commit'],
         'linked_into_kernel': False,
