@@ -47,9 +47,43 @@
 /* armcpu_stats_row is NOT stubbed here: core drivers/ArmCpu/ArmCpu.cpp:1404
  * already defines it, and a second definition would be a duplicate symbol. */
 
+/* The CDC worker runs as a kernel thread, so the "ps" verb can walk the BSD
+ * process table directly. Observation only: each pid is printed with its
+ * parent, name, thread count and physical footprint. */
+struct proc;
+struct task;
+extern struct proc *proc_find(int pid);
+extern void proc_rele(struct proc *p);
+extern int proc_ppid(struct proc *p);
+extern int proc_name(int pid, char *buf, int size);
+extern struct task *proc_task(struct proc *p);
+extern int get_task_numacts(struct task *t);
+extern uint64_t get_task_phys_footprint(struct task *t);
+extern int printf(const char *format, ...);
+
 void
 tb710fu_dump_procs(void)
 {
+    unsigned count = 0;
+    printf("TB710FU PS: begin\n");
+    for (int pid = 1; pid <= 512; ++pid) {
+        struct proc *p = proc_find(pid);
+        if (p != 0) {
+            char name[33] = { 0 };
+            struct task *t;
+            int threads;
+            uint64_t footprint;
+            proc_name(pid, name, (int)sizeof(name));
+            t = proc_task(p);
+            threads = t ? get_task_numacts(t) : -1;
+            footprint = t ? get_task_phys_footprint(t) : 0;
+            printf("TB710FU PS: pid=%d ppid=%d name=%s thr=%d fp=%llu\n",
+                   pid, proc_ppid(p), name, threads, (unsigned long long)footprint);
+            proc_rele(p);
+            ++count;
+        }
+    }
+    printf("TB710FU PS: end count=%u\n", count);
 }
 
 void
