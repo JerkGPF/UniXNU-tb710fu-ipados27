@@ -223,6 +223,12 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     # imports still get zero defaults from weak_defaults(), so nothing dangles.
     # Re-enable the rest one unit at a time with TB710FU_SHENG_STORAGE_EXTRAS=1
     # once the matching provider is in the build.
+    # The launchd job policy (disable-watchdogd, lite, disable-jobs, setup) is
+    # required on TB710FU even with the optional extras off: kernel patch 0056
+    # calls sheng_boot_watchdog_policy() after the Data mount, before launchd.
+    if int(os.environ.get('UNIXNU_IOS_VERSION','27.0.1').split('.')[0]) >= 27 and \
+            device_source('BootWatchdogPolicy.c') not in sources:
+        sources.append(device_source('BootWatchdogPolicy.c'))
     if os.environ.get('TB710FU_SHENG_STORAGE_EXTRAS') == '1' and \
             int(os.environ['UNIXNU_IOS_VERSION'].split('.')[0]) >= 27:
         # The source path does not run BootProgress's process worker. Reuse its

@@ -4,6 +4,7 @@
 // The macOS GopDisplaySupport.cpp is tied to the 26C5035r IOAV/family ABI and
 // is not linked on iPadOS. This file reports the counters that the shared
 // NativeLegacyDisplay.cpp already owns; it does not claim frame injection.
+#include <stdint.h>
 #include <IOKit/IOLib.h>
 #include <stddef.h>
 #include <string.h>
@@ -45,6 +46,8 @@ extern volatile uint32_t native_legacy_gpu_fallbacks, native_legacy_gpu_last_sta
 extern volatile uint64_t native_gop_gpu_offers, native_gop_gpu_completions, native_gop_gpu_failures, native_gop_gpu_abandoned;
 /* Display refresh tick: [0] armed [1] sent [2] idle stop [3] late [4] started [5] refresh reported [6] hz. */
 extern volatile uint64_t native_legacy_vsync_events[8];
+/* [0] probe ran [1] arg on [2] AppleARMPlatform load [3] postModLoad [4] class [5] attach [6] register [7] setProperties calls [8] level */
+extern volatile int32_t tb710fu_backlight_status[12];
 
 void tb710fu_gop_display_report(void)
 {
@@ -91,6 +94,10 @@ void tb710fu_gop_display_report(void)
            (unsigned long long)native_legacy_vsync_events[2], (unsigned long long)native_legacy_vsync_events[3],
            (unsigned long long)native_legacy_vsync_events[4], (unsigned long long)native_legacy_vsync_events[5],
            (unsigned long long)native_legacy_vsync_events[6]);
+    printf("TB710FU BL: ran=%d on=%d kload=%d reg_step=%d cls=%d attach=%d reg=%d calls=%d level=%d\n",
+           (int)tb710fu_backlight_status[0], (int)tb710fu_backlight_status[1], (int)tb710fu_backlight_status[2],
+           (int)tb710fu_backlight_status[3], (int)tb710fu_backlight_status[4], (int)tb710fu_backlight_status[5],
+           (int)tb710fu_backlight_status[6], (int)tb710fu_backlight_status[7], (int)tb710fu_backlight_status[8]);
     if (native_legacy_swap_rejected_count) {
         printf("TB710FU LEGACY reject: reason=%u class=%s surf=%llux%llu fmt=%llx planes=%llu stride=%llu alloc=%llu bytes=%llu "
                "dims=%ux%u rect0=%u,%u,%u,%u rect1=%u,%u,%u,%u masks=%x/%x/%x opts=%x/%x/%x surfaces=%llx/%llx/%llx/%llx\n",

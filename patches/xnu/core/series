@@ -62,3 +62,9 @@
 # (it filled the 128 KiB message ring and evicted the launchd/Data boot messages). Keep only
 # the panic text copy + early UFS flush from 0053 for future panics.
 0055-tb710fu-panic-text-flush.patch
+
+# TB710FU: BootWatchdogPolicy.c (source-storage archive) implements disable-watchdogd=1,
+# lite=1, disable-jobs, setup. With BootProgress off (XNU_BOOT_PROGRESS=0) nothing called
+# it, so watchdogd stayed enabled and spindump SIGKILLed the user session ~10 min into
+# boot. Apply the launchd job policy after the Data mount, before init is exec'd.
+0056-tb710fu-boot-watchdog-policy.patch

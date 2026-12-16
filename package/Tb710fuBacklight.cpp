@@ -23,6 +23,7 @@
 #include <libkern/c++/OSSymbol.h>
 #include <pexpert/pexpert.h>
 #include <mach/kmod.h>
+#include <stdint.h>
 #include <string.h>
 
 extern kmod_info_t g_kernel_kmod_info;
@@ -33,6 +34,12 @@ namespace {
 constexpr uint32_t kMinNits = 2, kMidNits = 140, kMaxNits = 500;
 constexpr uint32_t kMaxLevel = 2047;
 }
+
+/* Diagnostic state read by TB710FU BL: report line. */
+/* [0] probe ran [1] arg on [2] AppleARMPlatform load [3] postModLoad/handle [4] metaclass found
+ * [5] init+attach [6] registerService [7] setProperties calls [8] last published level */
+extern "C" volatile int32_t tb710fu_backlight_status[12];
+extern "C" volatile int32_t tb710fu_backlight_status[12] = {0};
 
 class Tb710fuBacklight : public IOService {
     OSDeclareDefaultStructors(Tb710fuBacklight)
@@ -45,6 +52,7 @@ class Tb710fuBacklight : public IOService {
         const OSSymbol *name = OSSymbol::withCString("AppleARMBacklight");
         gAppleClass = name ? OSMetaClass::getMetaClassWithName(name) : nullptr;
         OSSafeReleaseNULL(name);
+        tb710fu_backlight_status[4] = gAppleClass ? 1 : 0;
         if (!gAppleClass) return false;
 #if __has_feature(ptrauth_calls)
         // arm64e: vtable entries are signed, so getMetaClass() below answers
@@ -95,6 +103,7 @@ class Tb710fuBacklight : public IOService {
     }
 
     void publish(uint32_t value) {
+        tb710fu_backlight_status[8] = (int32_t)value;
         OSDictionary *brightness = OSDictionary::withCapacity(3);
         OSDictionary *milliNits = OSDictionary::withCapacity(3);
         OSDictionary *parameters = OSDictionary::withCapacity(2);
@@ -122,6 +131,7 @@ class Tb710fuBacklight : public IOService {
     }
 
     IOReturn setProperties(OSObject *properties) override {
+        tb710fu_backlight_status[7] = tb710fu_backlight_status[7] + 1;
         OSDictionary *dictionary = OSDynamicCast(OSDictionary, properties);
         if (!dictionary) return kIOReturnBadArgument;
         if (OSNumber *nits = OSDynamicCast(OSNumber, dictionary->getObject("brightness-nits"))) {
@@ -146,7 +156,7 @@ public:
         }
         publishCalibration();
         publish(kMaxLevel / 2);
-        registerService();
+        tb710fu_backlight_status[6] = registerService() ? 1 : 0;
     }
 };
 
@@ -168,23 +178,32 @@ OSDefineMetaClassAndStructors(Tb710fuBacklight, IOService)
 #endif
 
 extern "C" void tb710fu_backlight_probe(void) {
+    tb710fu_backlight_status[0] = 1;
     unsigned enabled = 0, tb = 0;
     const bool on = (PE_parse_boot_argn("backlight", &enabled, sizeof enabled) && enabled == 1) ||
                     (PE_parse_boot_argn("tb710fu-backlight", &tb, sizeof tb) && tb > 0);
     if (!on) return;
+    tb710fu_backlight_status[1] = 1;
     static bool started = false;
     if (started) return;
     started = true;
-    (void)OSKextLoadKextWithIdentifier("com.apple.driver.AppleARMPlatform");
+    kern_return_t kload = OSKextLoadKextWithIdentifier("com.apple.driver.AppleARMPlatform");
+    tb710fu_backlight_status[2] = (int32_t)kload;
     void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
-    if (!handle) return;
+    if (!handle) { tb710fu_backlight_status[3] = -1; return; }
     tb710fu_backlight_static_init();
-    if (OSMetaClass::postModLoad(handle)) return;
+    if (OSMetaClass::postModLoad(handle)) { tb710fu_backlight_status[3] = -2; return; }
+    tb710fu_backlight_status[3] = 0;
     Tb710fuBacklight *service = OSTypeAlloc(Tb710fuBacklight);
-    if (!service) return;
+    if (!service) { tb710fu_backlight_status[5] = -1; return; }
     IOService *provider = IOService::getPlatform();
     if (!provider) provider = IOService::getResourceService();
-    if (!provider || !service->init() || !service->attach(provider)) { service->release(); return; }
+    if (!provider || !service->init() || !service->attach(provider)) {
+        tb710fu_backlight_status[5] = -2;
+        service->release();
+        return;
+    }
+    tb710fu_backlight_status[5] = 1;
     service->publishFirst();
     service->release();
 }
