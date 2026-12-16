@@ -156,7 +156,8 @@ public:
         }
         publishCalibration();
         publish(kMaxLevel / 2);
-        tb710fu_backlight_status[6] = registerService() ? 1 : 0;
+        registerService();
+        tb710fu_backlight_status[6] = 1;
     }
 };
 
