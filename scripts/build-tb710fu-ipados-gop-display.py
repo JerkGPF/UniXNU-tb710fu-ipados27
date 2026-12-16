@@ -407,6 +407,13 @@ input_objects = []
 # TB710FU iPadOS CDC display report (real NativeLegacyDisplay counters).
 compile_cpp(ROOT / 'kits/sheng/Tb710fuGopDisplayReport.c', OUT / 'Tb710fuGopDisplayReport.o')
 compile_cpp(ROOT / 'kits/sheng/Tb710fuLinkDefaults.c', OUT / 'Tb710fuLinkDefaults.o')
+# Minimal AppleARMBacklight-compatible service (CoreBrightness display creation
+# and the libEDR path expect it on iPadOS 27). Its class constructor is moved
+# out of __mod_init_func and called between preModLoad and postModLoad.
+compile_cpp(ROOT / 'kits/sheng/Tb710fuBacklight.cpp', OUT / 'Tb710fuBacklight.o')
+run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
+     '--globalize-symbol=__GLOBAL__sub_I_Tb710fuBacklight.cpp',
+     OUT / 'Tb710fuBacklight.o', OUT / 'Tb710fuBacklight.late.o'])
 # The pinned core XNU build script force-loads
 # build/native-legacy-display/libNativeLegacyDisplay.late.a whenever
 # XNU_NATIVE_LEGACY_DISPLAY=1 and verifies its build-report.json directly.
@@ -414,13 +421,15 @@ archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
 run(['xcrun', 'ar', 'rcs', archive, late, OUT / 'original-bindings.o', OUT / 'original-addresses.o',
      OUT / 'Tb710fuDisplayProbe.o', OUT / 'LegacyDisplaySupport27.o', gop_late,
-     OUT / 'Tb710fuGopDisplayReport.o', OUT / 'Tb710fuLinkDefaults.o', OUT / 'KeyStoreProbe.o', keyevents_late, *input_objects])
+     OUT / 'Tb710fuGopDisplayReport.o', OUT / 'Tb710fuLinkDefaults.o', OUT / 'Tb710fuBacklight.late.o',
+     OUT / 'KeyStoreProbe.o', keyevents_late, *input_objects])
 sources = [ROOT / 'drivers/GopFramebuffer/NativeLegacyDisplay.cpp', ROOT / 'drivers/GopFramebuffer/NativeLegacyRequest.h',
            ROOT / 'drivers/GopFramebuffer/NativeGOPPresenter.cpp', ROOT / 'drivers/GopFramebuffer/NativeGOPWire.h',
            ROOT / 'drivers/GopFramebuffer/NativeHalfCodes.h', ROOT / 'drivers/GopFramebuffer/NativeLatchSchedule.h',
            ROOT / 'drivers/GopFramebuffer/NativeScanReturn.h', ROOT / 'drivers/GopFramebuffer/NativeSnapshotPin.h',
            ROOT / 'drivers/GopFramebuffer/NativeTimedPresent.h', source,
-           ROOT / 'scripts' / ABI_PATH.name, keystore_source, ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp']
+           ROOT / 'scripts' / ABI_PATH.name, keystore_source, ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
+           ROOT / 'kits/sheng/Tb710fuBacklight.cpp']
 # The pinned GopFramebuffer revision (core component lock at 0c1bac3d) does
 # not carry every header listed above (e.g. NativeLatchSchedule.h); record the
 # files that actually exist so the kernel build's source_sha256 check passes.

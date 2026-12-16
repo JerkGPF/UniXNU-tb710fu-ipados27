@@ -232,10 +232,12 @@ static volatile uint64_t vsyncEvents[6];
 static volatile unsigned vsyncHz;
 // Each tick event while the diagnostic export holds a ring (BootDiagExport.c kernel.vsync.bin): (mach time << 3) | event, events as above
 // (0 armed, 1 sent, 2 idle stop, 3 late, 4 started, 5 refresh reported). native_legacy_vsync_count counts every one.
-extern "C" {uint64_t *native_legacy_vsync_ring;volatile uint32_t native_legacy_vsync_count;}
+extern "C" {uint64_t *native_legacy_vsync_ring;volatile uint32_t native_legacy_vsync_count;volatile uint64_t native_legacy_vsync_events[8];}
 void native_legacy_vsync_observed(unsigned event,unsigned hz) {
     if(event<6)vsyncEvents[event]=vsyncEvents[event]+1;
     vsyncHz=hz;
+    for(unsigned i=0;i<6;++i)native_legacy_vsync_events[i]=vsyncEvents[i];
+    native_legacy_vsync_events[6]=vsyncHz;
     if(uint64_t *ring=native_legacy_vsync_ring) {
         const uint32_t n=__atomic_fetch_add(&native_legacy_vsync_count,1u,__ATOMIC_RELAXED);
         ring[n&65535]=(mach_absolute_time()<<3)|(event&7);
@@ -524,6 +526,7 @@ extern void native_keystore_probe(void);
 // board; the matching TB710FU archives own those devices.
 extern "C" void tb710fu_a750_prepare_firmware(void);
 extern "C" void tb710fu_a750_start(void);
+extern "C" void tb710fu_backlight_probe(void);
 extern "C" void tb710fu_wifi_probe(void);
 extern "C" void tb710fu_bluetooth_probe(void);
 extern "C" void tb710fu_adsp_probe(void);
@@ -619,6 +622,7 @@ void native_legacy_display_late_probe(void) {
     }
     {thread_t thread = nullptr; if (kernel_thread_start(busyReport, nullptr, &thread) == KERN_SUCCESS) thread_deallocate(thread);}
     native_keystore_probe();
+    tb710fu_backlight_probe();
     // TB710FU hardware entries; each is provided by its own archive.
     tb710fu_a750_prepare_firmware();
     tb710fu_a750_start();

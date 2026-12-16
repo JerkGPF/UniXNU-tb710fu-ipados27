@@ -66,7 +66,7 @@ tb710fu_dump_procs(void)
 {
     unsigned count = 0;
     printf("TB710FU PS: begin\n");
-    for (int pid = 1; pid <= 512; ++pid) {
+    for (int pid = 1; pid <= 16384; ++pid) {
         struct proc *p = proc_find(pid);
         if (p != 0) {
             char name[33] = { 0 };

@@ -43,6 +43,8 @@ extern volatile int native_legacy_transfer_status;
 extern volatile uint32_t native_legacy_retirement_calls, native_legacy_retired_frames;
 extern volatile uint32_t native_legacy_gpu_fallbacks, native_legacy_gpu_last_status;
 extern volatile uint64_t native_gop_gpu_offers, native_gop_gpu_completions, native_gop_gpu_failures, native_gop_gpu_abandoned;
+/* Display refresh tick: [0] armed [1] sent [2] idle stop [3] late [4] started [5] refresh reported [6] hz. */
+extern volatile uint64_t native_legacy_vsync_events[8];
 
 void tb710fu_gop_display_report(void)
 {
@@ -84,6 +86,11 @@ void tb710fu_gop_display_report(void)
            (unsigned)native_legacy_gpu_fallbacks, (unsigned)native_legacy_gpu_last_status,
            (unsigned long long)native_gop_gpu_offers, (unsigned long long)native_gop_gpu_completions,
            (unsigned long long)native_gop_gpu_failures, (unsigned long long)native_gop_gpu_abandoned);
+    printf("TB710FU VSYNC: armed=%llu sent=%llu idle=%llu late=%llu start=%llu refresh=%llu hz=%llu\n",
+           (unsigned long long)native_legacy_vsync_events[0], (unsigned long long)native_legacy_vsync_events[1],
+           (unsigned long long)native_legacy_vsync_events[2], (unsigned long long)native_legacy_vsync_events[3],
+           (unsigned long long)native_legacy_vsync_events[4], (unsigned long long)native_legacy_vsync_events[5],
+           (unsigned long long)native_legacy_vsync_events[6]);
     if (native_legacy_swap_rejected_count) {
         printf("TB710FU LEGACY reject: reason=%u class=%s surf=%llux%llu fmt=%llx planes=%llu stride=%llu alloc=%llu bytes=%llu "
                "dims=%ux%u rect0=%u,%u,%u,%u rect1=%u,%u,%u,%u masks=%x/%x/%x opts=%x/%x/%x surfaces=%llx/%llx/%llx/%llx\n",
