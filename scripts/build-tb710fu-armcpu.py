@@ -78,6 +78,10 @@ def transform_armcpu(text):
         # Static kernel linking does not resolve weak_import symbols that TB710FU's
         # XNU does not define (PSCI CPU_SUSPEND idle parking hooks from UniXNU-sheng).
         # Provide weak zero/null definitions so libArmCpu.a links cleanly into mach_kernel.
+        # This tree's XNU has no ml_arm_sleep hook either (the declaration is only
+        # in the macOS board patch); provide the weak null pointer like the rest.
+        ('extern "C" void (*arm64_platform_sleep_hook) (boolean_t boot_cpu) __attribute__((weak_import));',
+         'extern "C" __attribute__((weak)) void (*arm64_platform_sleep_hook) (boolean_t boot_cpu) = nullptr;'),
         ('extern "C" boolean_t (*arm64_platform_idle_enter_hook) (cpu_id_t cpu_id, boolean_t no_local_timer,\n'
          '                                                        boolean_t (*migrate_local_timers) (void)) __attribute__((weak_import));\n'
          'extern "C" void (*arm64_platform_idle_resume_hook) (cpu_id_t cpu_id) __attribute__((weak_import));\n'
