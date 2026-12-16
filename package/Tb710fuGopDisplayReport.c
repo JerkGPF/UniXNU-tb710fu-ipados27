@@ -13,6 +13,21 @@ extern volatile uint32_t native_legacy_direct[14];
 extern volatile uint32_t native_legacy_swapstat[16];
 extern volatile uint64_t native_legacy_gop_virtual, native_legacy_gop_bytes;
 extern volatile uint32_t native_legacy_gop_width, native_legacy_gop_height;
+/* NativeLegacyDisplay lifecycle, from Tb710fuDisplayProbe.cpp. The GOP counters
+ * only prove that the presenter moved frames; these say whether the display
+ * service was published and whether a client ever submitted a swap. */
+extern volatile uint32_t native_legacy_stage;
+extern volatile int native_legacy_meta_status, native_legacy_surface_status, native_legacy_client_pid;
+extern volatile uint32_t native_legacy_init_result, native_legacy_start_result, native_legacy_probe_match;
+extern volatile uint32_t native_legacy_surface_found, native_legacy_client_calls;
+extern char native_legacy_client_class[64];
+extern volatile uint32_t native_legacy_swap_accepted_count, native_legacy_swap_rejected_count, native_legacy_rej_reason;
+extern volatile uint32_t native_legacy_frame_count, native_legacy_gpu_fallbacks, native_legacy_gpu_last_status;
+extern volatile uint32_t native_legacy_pm_stage, native_legacy_pm_calls;
+extern volatile uint32_t native_legacy_transfer_calls;
+extern volatile int native_legacy_transfer_status;
+extern volatile uint32_t native_legacy_retirement_calls, native_legacy_retired_frames;
+extern volatile int native_legacy_unit_scale_status;
 
 void tb710fu_gop_display_report(void)
 {
@@ -34,6 +49,17 @@ void tb710fu_gop_display_report(void)
            native_legacy_direct[2], native_legacy_direct[8], native_legacy_direct[9],
            native_legacy_direct[10], native_legacy_direct[11], native_legacy_direct[12],
            native_legacy_direct[13]);
+    printf("TB710FU LEGACY: stage=%u meta=%d init=%u start=%u probe=%u surface=%d/%u scale=%d "
+           "client=%u/%d/%s swaps=+%u/-%u(%u) frames=%u pm=%u/%u xfer=%u/%d retire=%u/%u gpu-fb=%u/%u\n",
+           native_legacy_stage, native_legacy_meta_status, native_legacy_init_result,
+           native_legacy_start_result, native_legacy_probe_match, native_legacy_surface_status,
+           native_legacy_surface_found, native_legacy_unit_scale_status,
+           native_legacy_client_calls, native_legacy_client_pid, native_legacy_client_class,
+           native_legacy_swap_accepted_count, native_legacy_swap_rejected_count, native_legacy_rej_reason,
+           native_legacy_frame_count, native_legacy_pm_stage, native_legacy_pm_calls,
+           native_legacy_transfer_calls, native_legacy_transfer_status,
+           native_legacy_retirement_calls, native_legacy_retired_frames,
+           native_legacy_gpu_fallbacks, native_legacy_gpu_last_status);
 }
 
 static void frameStatus(void (*emit)(const char *, size_t))

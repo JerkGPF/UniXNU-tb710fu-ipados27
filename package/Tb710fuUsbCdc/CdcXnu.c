@@ -764,7 +764,7 @@ static unsigned cdc_verb(const char *verb)
         NULL, "edl", "reboot", "bootloader", "recovery", "ps",
         "help", "ls", "cat", "stat", "ioreg", "disp", "frame", "gpu",
         "bl", "input", "wifi", "type", "cpu", "tail", "power", "cores",
-        "threads", "iris"
+        "threads", "iris", "display"
     };
     for (unsigned id = 1u; id < sizeof(names) / sizeof(names[0]); ++id) {
         const char *name = names[id];
@@ -946,6 +946,7 @@ static void cdc_shell_help(void)
     cdc_log("TB710FU SHELL:   ioreg <text>    IORegistry services matching text\n");
     cdc_log("TB710FU SHELL:   ps              dump BSD processes\n");
     cdc_log("TB710FU SHELL:   disp            GopDisplay clients/frames/swap summary\n");
+    cdc_log("TB710FU SHELL:   display         re-run the GopDisplay start thread\n");
     cdc_log("TB710FU SHELL:   frame           GOP capture: arm, status, read <id> <src|dst> <row>\n");
     cdc_log("TB710FU SHELL:   gpu             GPU submission and completion counters\n");
     cdc_log("TB710FU SHELL:   iris            Inspect Iris Apps SMMU routes\n");
@@ -961,6 +962,8 @@ static void cdc_shell_help(void)
     cdc_log("TB710FU SHELL: vfs=%u ioreg=%u\n",
             tb710fu_shell_ls ? 1u : 0u, tb710fu_ioreg_dump ? 1u : 0u);
 }
+
+static void cdc_request_display_restart(void);
 
 static void cdc_exec_pending_cmd(void)
 {
@@ -1119,6 +1122,10 @@ static void cdc_exec_pending_cmd(void)
             if (tb710fu_iris33_report(iris_buf, sizeof(iris_buf)))
                 cdc_log("%s", iris_buf);
         }
+        return;
+    } else if (cmd == 24u) {
+        cdc_log("TB710FU CDC: cmd=display\n");
+        cdc_request_display_restart();
         return;
     } else if (cmd >= 7u && cmd <= 10u) {
         const char *arg = gRxArg[0] != '\0' ? gRxArg : NULL;
@@ -1749,6 +1756,15 @@ static int cdc_queue_display_thread(const char *reason)
     printf("TB710FU CDC: display thread queued (%s)\n", reason);
     cdc_checkpoint("cdcgopq");
     return 1;
+}
+
+/* Re-runs the display start thread from the shell. The probe, A750 firmware
+ * prepare and A750 bring-up are all once-only, so a second run only retries the
+ * late probe (and its service publish) after the system has settled. */
+static void cdc_request_display_restart(void)
+{
+    gDisplayThreadStarted = 0u;
+    (void)cdc_queue_display_thread("cdc display cmd");
 }
 
 /*
