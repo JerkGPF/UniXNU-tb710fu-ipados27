@@ -1,0 +1,38 @@
+Subject: [PATCH] tb710fu: flush ResetHandlerData and const_boot_args before secondary CPU_ON
+
+Source: UniXNU-sheng (same OS: ipados-27.0.1-24A446, commit 639d6a0)
+        patches/xnu-12377/zzzz-sheng-ipados27-bringup.patch, osfmk/arm64/cpu.c hunk.
+
+Reason: p126 (p120b + the same-hardware reference ArmCpu driver, smp=1
+armcpu-spi-ipi=1 armcpu-self-ipi=1) still dies ~38 s into boot with 05c6:900e
+before CDC, like p121/p122. gpu-abi 0004 flushes cpu_ttep but the same-OS
+reference also writes back ResetHandlerData and const_boot_args: the secondary
+core reads them from DRAM with its MMU and caches off, so stale values make it
+find no cpu data or build a wrong address space and spin in the early vectors.
+
+Verification: generated against xnu-12377.121.6 (ac9718fb) on top of gpu-abi
+0004; git apply --check clean.
+
+diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
+index 9633d36..0431e56 100644
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -939,6 +939,18 @@ cpu_start(int cpu)
+ 		extern pmap_paddr_t cpu_ttep;
+ 		flush_dcache((vm_offset_t)&cpu_ttep, sizeof(cpu_ttep), FALSE);
+ #endif
++#if !defined(APPLE_ARM64_ARCH_FAMILY)
++		{
++			/* UniXNU-sheng (same OS, ipados-27.0.1-24A446): the new core reads these with its MMU off,
++			 * uncached, from DRAM (reset_vector, start_cpu, common_start): written once at boot, they
++			 * can still be dirty in this core's caches, and a core that reads a stale ResetHandlerData,
++			 * const_boot_args or cpu_ttep finds no cpu data or builds a wrong address space and spins
++			 * in the early vectors. cpu_ttep is written back just above. */
++			extern boot_args const_boot_args;
++			flush_dcache((vm_offset_t)&ResetHandlerData, sizeof(ResetHandlerData), FALSE);
++			flush_dcache((vm_offset_t)&const_boot_args, sizeof(const_boot_args), FALSE);
++		}
++#endif
+ 
+ #if CONFIG_SPTM
+ 		/**

@@ -61,3 +61,8 @@
 0042-tb710fu-interrupt-map-steps.patch
 # Every port teardown traps in the dPAC check of struct ipc_object labels, so a
 # kernel thread cannot be released at all (IOConfigThread is the first to exit).
+# Same-OS reference (UniXNU-sheng) SMP fixes missing from our 0009 / gpu-abi 0004:
+# secondary CPU_ON writes back ResetHandlerData + const_boot_args to PoC, and a started
+# core recovers from a leaked SIGPdisabled (missed self-IPI).
+0057-tb710fu-smp-sheng-dcache.patch
+0058-tb710fu-smp-sheng-sigp-recover.patch
