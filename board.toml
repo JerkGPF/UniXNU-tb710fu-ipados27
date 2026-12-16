@@ -68,6 +68,10 @@ archives = [
   "build-corecrypto-14.py --namespace",
   "component:ArmDTPlatform",
   "component:ArmCpu",
+  # Override the component archive with SM8650 SPI-IPI serialization, timer PPI
+  # priority, atomic IPI counter and GICv3 LPI dispatch (upstream 60d4145 +
+  # fakerUZI LPI patch), applied to the pinned ArmCpu source.
+  "build-tb710fu-armcpu.py",
   "build-libpthread-kernel.py",
   "component:ShengUfs",
   "build-sheng-source-storage.py --policy-dir scripts/policies/ipados-27.0.1-24A446",

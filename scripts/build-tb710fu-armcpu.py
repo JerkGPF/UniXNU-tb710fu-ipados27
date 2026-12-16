@@ -7,8 +7,9 @@ parallel without locking, performing concurrent RMW on shared GICD_IGROUPR[31] a
 GICD_ICFGR[63] for SPI IPIs 1008..1015 without masking ICENABLER or waiting for RWP.
 On SM8650 (6 cores), that race corrupts IPI group/trigger routing, causing random Group-0
 FIQ resets and multi-minute TLB shootdown stalls during dyld shared cache munmap.
-Program all board SPI IPI routes once on CPU 0 before releasing secondary CPUs, and make
-armcpu_ipi_sent atomic. Never edits fetched .work/UniXNU/ sources.
+Program all board SPI IPI routes once on CPU 0 before releasing secondary CPUs, make
+armcpu_ipi_sent atomic, and raise the virtual timer PPI priority to 0x60 as upstream
+60d4145 does (GICR_IPRIORITYR offset 0x418). Never edits fetched .work/UniXNU/ sources.
 """
 import hashlib
 import importlib.util
@@ -129,6 +130,17 @@ def transform_armcpu(text):
         (
             '  armcpu_ipi_sent = armcpu_ipi_sent + 1;\n',
             '  __atomic_fetch_add (&armcpu_ipi_sent, 1, __ATOMIC_RELAXED);\n',
+        ),
+        # Upstream 60d4145: elevate the virtual timer PPI (INTID 27, priority
+        # byte at GICR sgi_base + 0x400 + 27 = 0x418) above the default 0x80 so
+        # a secondary core's timer preempts device IRQs.
+        (
+            '  for (unsigned offset = 0x400; offset < 0x420; offset += 4) {\n'
+            '    write32 (sgi, offset, 0x80808080);\n'
+            '  }\n',
+            '  for (unsigned offset = 0x400; offset < 0x420; offset += 4) {\n'
+            '    write32 (sgi, offset, offset == 0x418 ? 0x60808080U : 0x80808080U);\n'
+            '  }\n',
         ),
         # GICv3 LPI dispatch. Origin: fakerUZI/tb710fu-macos
         # patches/armcpu/0001-dispatch-gicv3-lpis.patch (same board). A PCIe MSI
