@@ -212,17 +212,13 @@ bool has_event_driver(IORegistryEntry *parent, unsigned depth)
     return found;
 }
 
-IOService *find_provider(int prefer_match)
+IOService *find_hid_resource(void)
 {
-    if (prefer_match) {
-        OSDictionary *match = IOService::serviceMatching("IOHIDResource");
-        if (match) {
-            IOService *service = IOService::waitForMatchingService(match, 100000000ULL);
-            match->release();
-            if (service) return service;
-        }
-    }
-    return IOService::getResourceService();
+    OSDictionary *match = IOService::serviceMatching("IOHIDResource");
+    if (!match) return nullptr;
+    IOService *service = IOService::waitForMatchingService(match, 500000000ULL);
+    match->release();
+    return service;
 }
 
 const OSMetaClass *ensure_vhid_metaclass(void)
@@ -294,9 +290,8 @@ IOService *create_vhid_device(const OSMetaClass *meta)
     return device;
 }
 
-bool start_device(IOService *device)
+bool start_device(IOService *device, IOService *provider)
 {
-    IOService *provider = gVhidProvider;
     if (!provider) return false;
     if (!device->attach(provider)) {
         printf("TB710FU vhid: attach failed (%p)\n", (const void *)provider);
@@ -308,6 +303,7 @@ bool start_device(IOService *device)
         return false;
     }
     device->registerService();
+    gVhidProvider = provider;
     return true;
 }
 
@@ -342,23 +338,20 @@ void vhid_worker(void *, wait_result_t)
         thread_terminate(current_thread());
         return;
     }
-    for (unsigned i = 0; i < 200u && !gVhidProvider; ++i) {
-        gVhidProvider = find_provider(1);
-        if (!gVhidProvider) IOSleep(100);
-    }
-    if (!gVhidProvider) {
-        printf("TB710FU vhid: no provider (IOResources/IOHIDResource)\n");
-        thread_terminate(current_thread());
-        return;
-    }
-    printf("TB710FU vhid: provider=%s\n",
-           gVhidProvider->getName() ? gVhidProvider->getName() : "?");
+    IOService *resource = nullptr;
+    for (unsigned i = 0; i < 2u && !resource; ++i) resource = find_hid_resource();
+    IOService *fallback = IOService::getResourceService();
+    printf("TB710FU vhid: resource=%p fallback=%p\n", (const void *)resource, (const void *)fallback);
     gVhidDevice = create_vhid_device(meta);
-    if (!gVhidDevice || !start_device(gVhidDevice)) {
+    if (!gVhidDevice ||
+        !((resource && start_device(gVhidDevice, resource)) ||
+          (fallback && start_device(gVhidDevice, fallback)))) {
         printf("TB710FU vhid: device bring-up failed\n");
         thread_terminate(current_thread());
         return;
     }
+    printf("TB710FU vhid: provider=%s\n",
+           gVhidProvider && gVhidProvider->getName() ? gVhidProvider->getName() : "?");
     gVhidTable = gVhidVtable;
     gVhidStarted = true;
     printf("TB710FU vhid: device ready (%p)\n", (const void *)gVhidDevice);
