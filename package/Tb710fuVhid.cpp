@@ -122,6 +122,7 @@ public:
 
 alignas(Tb710fuVhidMetaClass) unsigned char gVhidMetaStorage[sizeof(Tb710fuVhidMetaClass)];
 const OSMetaClass *gVhidMetaClass = nullptr;
+uintptr_t gVhidSlide = 0;
 IOService *gVhidDevice = nullptr;
 IOService *gVhidProvider = nullptr;
 uint64_t *gVhidTable = nullptr;
@@ -236,11 +237,15 @@ const OSMetaClass *ensure_vhid_metaclass(void)
     }
     const uintptr_t metaAddr = (uintptr_t)super;
     const uintptr_t slide = metaAddr - kIohidDeviceMetaClassVA;
-    if ((slide & 0x3fffull) != 0) {
-        printf("TB710FU vhid: unaligned slide 0x%llx (meta=0x%llx)\n",
-               (unsigned long long)slide, (unsigned long long)metaAddr);
+    const uintptr_t c2Addr = kIohidDeviceC2VA + slide;
+    if ((slide & 0x3fffull) != 0 || slide > (1ULL << 30) ||
+        c2Addr < 0xfffffff000000000ULL || c2Addr >= 0xffffffff00000000ULL) {
+        printf("TB710FU vhid: bad slide 0x%llx meta=0x%llx c2=0x%llx\n",
+               (unsigned long long)slide, (unsigned long long)metaAddr,
+               (unsigned long long)c2Addr);
         return nullptr;
     }
+    gVhidSlide = slide;
     void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
     if (!handle) {
         printf("TB710FU vhid: preModLoad failed\n");
@@ -262,8 +267,10 @@ IOService *create_vhid_device(const OSMetaClass *meta)
     VhidObject *object = (VhidObject *)OSObject::operator new(sizeof(VhidObject));
     if (!object) return nullptr;
     memset(object, 0, sizeof(VhidObject));
-    const uintptr_t c2Addr = kIohidDeviceC2VA +
-        ((uintptr_t)meta - kIohidDeviceMetaClassVA);
+    const uintptr_t c2Addr = kIohidDeviceC2VA + gVhidSlide;
+    printf("TB710FU vhid: constructing object=%p meta=%p c2=0x%llx slide=0x%llx\n",
+           (const void *)object, (const void *)meta, (unsigned long long)c2Addr,
+           (unsigned long long)gVhidSlide);
     typedef void (*C2Fn)(void *, const OSMetaClass *);
     C2Fn c2 = (C2Fn)ptrauth_sign_unauthenticated((void *)c2Addr, ptrauth_key_function_pointer, 0);
     c2(object, meta);
