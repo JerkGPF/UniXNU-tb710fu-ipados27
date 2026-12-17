@@ -66,3 +66,5 @@
 # core recovers from a leaked SIGPdisabled (missed self-IPI).
 0057-tb710fu-smp-sheng-dcache.patch
 0058-tb710fu-smp-sheng-sigp-recover.patch
+0059-tb710fu-smp-sheng-amp.patch
+0060-tb710fu-smp-sheng-sigp-reinit-assert.patch

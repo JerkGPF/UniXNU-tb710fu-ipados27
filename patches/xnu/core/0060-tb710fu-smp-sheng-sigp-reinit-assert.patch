@@ -1,0 +1,27 @@
+Subject: [PATCH] tb710fu: 放宽 SIGPdisabled 重入断言（移植 sheng）
+
+Source: UniXNU-sheng (同系统 iPadOS 27.0.1-24A446, commit 639d6a0)
+        patches/xnu-12377/zzzzzzzzzz-sheng-sigp-reinit-assert.patch
+
+Reason: 0058 已移植 sheng_sigp_recover：已启动的核若还带着 SIGPdisabled，会被
+cpu_signal_internal/cpu_idle 清掉并记入 sheng_sigp_recovered。但二次核启动时
+processor_cpu_reinit() 仍会断言 assert_ml_cpu_signal_is_enabled(false) 要求此刻
+cpu_signal 恰好等于 SIGPdisabled；sheng_sigp_recover 可能已提前清了该位（并发了
+信号），断言会误 panic。sheng 在 iPadOS 27 上用同样的放宽处理；按参考仓同步。
+
+Verification: 生成于 xnu-12377.121.6 (ac9718fb) + 0004/0057/0058 之上的真实源，
+git apply --check 通过。
+
+diff --git a/osfmk/arm/cpu_common.c b/osfmk/arm/cpu_common.c
+--- a/osfmk/arm/cpu_common.c
++++ b/osfmk/arm/cpu_common.c
+@@ -942,7 +942,8 @@ assert_ml_cpu_signal_is_enabled(bool enabled)
+ {
+ 	if (enabled) {
+ 		assert((getCpuDatap()->cpu_signal & SIGPdisabled) == 0);
+-	} else {
++	} else if (os_atomic_load(&sheng_sigp_recovered, relaxed) == 0) {
++		/* sheng（UniXNU）：sheng_sigp_recover 会提前清掉即将进入此处的核的 SIGPdisabled，此时允许信号已挂起。 */
+ 		assert3u(getCpuDatap()->cpu_signal, ==, SIGPdisabled);
+ 	}
+ }

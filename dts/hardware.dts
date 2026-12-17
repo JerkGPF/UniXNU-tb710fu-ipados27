@@ -64,7 +64,7 @@
 			compatible = "qcom,kryo";
 			reg = <0x700>;
 			enable-method = "psci";
-			unixnu,cluster-type = "E";
+			unixnu,cluster-type = "P";
 		};
 	};
 
