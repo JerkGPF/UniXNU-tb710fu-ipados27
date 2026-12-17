@@ -122,6 +122,7 @@ public:
 
 alignas(Tb710fuVhidMetaClass) unsigned char gVhidMetaStorage[sizeof(Tb710fuVhidMetaClass)];
 const OSMetaClass *gVhidMetaClass = nullptr;
+bool gVhidMetaAttempted = false;
 uintptr_t gVhidSlide = 0;
 IOService *gVhidDevice = nullptr;
 IOService *gVhidProvider = nullptr;
@@ -216,7 +217,7 @@ IOService *find_hid_resource(void)
 {
     OSDictionary *match = IOService::serviceMatching("IOHIDResource");
     if (!match) return nullptr;
-    IOService *service = IOService::waitForMatchingService(match, 500000000ULL);
+    IOService *service = IOService::waitForMatchingService(match, 5000000000ULL);
     match->release();
     return service;
 }
@@ -224,12 +225,14 @@ IOService *find_hid_resource(void)
 const OSMetaClass *ensure_vhid_metaclass(void)
 {
     if (gVhidMetaClass) return gVhidMetaClass;
+    if (gVhidMetaAttempted) return nullptr;
     const OSMetaClass *super = find_meta_class("IOHIDDevice");
     if (!super) {
         (void)OSKextLoadKextWithIdentifier("com.apple.iokit.IOHIDFamily");
         super = find_meta_class("IOHIDDevice");
     }
     if (!super) return nullptr;
+    gVhidMetaAttempted = true;
     if (super->getClassSize() != kVhidInstanceBytes) {
         printf("TB710FU vhid: IOHIDDevice extent 0x%x, expected 0x%x\n",
                (unsigned)super->getClassSize(), kVhidInstanceBytes);
@@ -344,8 +347,7 @@ void vhid_worker(void *, wait_result_t)
         thread_terminate(current_thread());
         return;
     }
-    IOService *resource = nullptr;
-    for (unsigned i = 0; i < 2u && !resource; ++i) resource = find_hid_resource();
+    IOService *resource = find_hid_resource();
     IOService *fallback = IOService::getResourceService();
     printf("TB710FU vhid: resource=%p fallback=%p\n", (const void *)resource, (const void *)fallback);
     gVhidDevice = create_vhid_device(meta);
