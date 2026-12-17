@@ -3,7 +3,8 @@
 #
 # Superseded by the same-OS UniXNU-sheng series (removed from this clean list):
 #   0003 stack alignment, 0006 source-storage start, 0007 cdc start,
-#   0011 user-va-pmap, 0056 boot-watchdog-policy, plus our hand-ported 0057-0068.
+#   0011 user-va-pmap, 0012 lockdown-mode-state-public (sheng bringup already
+#   defines the sysctl), 0056 boot-watchdog-policy, plus our hand-ported 0057-0068.
 # Dropped macOS-only / conflicting optional patches:
 #   0016 kev-post-large-mbuf, 0022 audio-hal-mount.
 # Hardware/boot fixes kept below:
@@ -11,7 +12,6 @@
 0005-tb710fu-cdc-kernel-log-tap.patch
 0008-tb710fu-prelink-overlap-no-hint.patch
 0009-tb710fu-smp-secondary-reset-vector.patch
-0012-tb710fu-lockdown-mode-state-public.patch
 0013-tb710fu-macos-desiredvnodes.patch
 0014-tb710fu-panic-cdc-persist.patch
 0015-tb710fu-watchdogd-critical-exit.patch
