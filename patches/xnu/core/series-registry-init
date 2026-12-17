@@ -68,3 +68,17 @@
 0058-tb710fu-smp-sheng-sigp-recover.patch
 0059-tb710fu-smp-sheng-amp.patch
 0060-tb710fu-smp-sheng-sigp-reinit-assert.patch
+# 2026-12-17: port the rest of sheng's iPadOS 27 bring-up fixes (same OS 24A446):
+# Darwin 26 libsystem's 0x100-byte posix_spawnattr layout (without this, the kernel reads the
+# kqworkloop limits from the wrong offsets and every daemon is killed for too many kqworkloops),
+# built-in PE_builtin_boot_args parsing, bindfs file-ID/vget for LaunchServices, hw.pagesize in
+# sandboxes, 4K-kernel 16K-fixup dyld pager + source release, 16-bit ASID and RT/WCOMB memory
+# attributes, and the exit/exception diagnostics for SpringBoard/backboardd/chronod.
+0061-tb710fu-smp-sheng-darwin26-posix-spawn.patch
+0062-tb710fu-smp-sheng-builtin-bootargs.patch
+0063-tb710fu-smp-sheng-bindfs-fileid.patch
+0064-tb710fu-smp-sheng-hw-pagesize-mwl.patch
+0065-tb710fu-smp-sheng-asid-wimg-tlb.patch
+0066-tb710fu-smp-sheng-dyld-pager-16k.patch
+0067-tb710fu-smp-sheng-exit-triage.patch
+0068-tb710fu-smp-sheng-gpu-sandbox-grants.patch

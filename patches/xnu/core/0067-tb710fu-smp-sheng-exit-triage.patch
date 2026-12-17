@@ -1,0 +1,178 @@
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index aa8e007..5e7b0dc 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -2030,6 +2030,13 @@ proc_handle_critical_exit(proc_t p, int rv)
+ 
+ 	char *exit_reason_desc = exit_reason_get_string_desc(p->p_exit_reason);
+ 
++#if __arm64__
++	if (current_proc() == p) {
++		extern void sheng_dump_user_backtrace(const char *tag);
++		sheng_dump_user_backtrace(proc_best_name(p));
++	}
++#endif /* __arm64__ */
++
+ 	if (p->p_exit_reason == OS_REASON_NULL) {
+ 		printf("pid %d exited -- no exit reason available -- (signal %d, exit %d)\n",
+ 		    proc_getpid(p), WTERMSIG(rv), WEXITSTATUS(rv));
+@@ -2101,6 +2108,14 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ 		proc_handle_critical_exit(p, rv);
+ 	}
+ 
++	/* Bring-up: why the home-screen processes exit (the abort message travels in the exit reason). */
++	if (!strcmp(p->p_name, "chronod") || !strcmp(p->p_name, "backboardd") || !strcmp(p->p_name, "SpringBoard")) {
++		char *desc = p->p_exit_reason ? exit_reason_get_string_desc(p->p_exit_reason) : NULL;
++		printf("sheng-exit: %s[%d] status 0x%x reason ns %u code 0x%llx: %s\n", p->p_name, proc_getpid(p), rv,
++		    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
++		    p->p_exit_reason ? (unsigned long long)p->p_exit_reason->osr_code : 0ULL, desc ? desc : "(no description)");
++	}
++
+ 	if (task) {
+ 		corpse_source = vm_map_is_corpse_source(get_task_map(task));
+ 	}
+diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
+index 29d7dbe..2069301 100644
+--- a/osfmk/kern/exception.c
++++ b/osfmk/kern/exception.c
+@@ -94,6 +94,9 @@
+ #include <string.h>
+ 
+ #include <pexpert/pexpert.h>
++#if __arm64__
++#include <arm/thread.h>
++#endif
+ 
+ #include <os/log.h>
+ #include <os/system_event_log.h>
+@@ -101,6 +104,14 @@
+ #include <libkern/coreanalytics/coreanalytics.h>
+ 
+ #include <sys/code_signing.h> /* for developer mode state */
++#include <vm/vm_protos.h> /* proc_best_name; proc_pid is declared there only for DEVELOPMENT, so the same declaration follows */
++#ifdef MACH_BSD
++extern int proc_pid(struct proc *);
++#endif
++/* The last four user exceptions of the processes exc-name lists, for the board's boot log (the message buffer wraps). */
++struct sheng_exc_record {char name[20]; uint32_t pid, type, esr, frames; uint64_t pc, lr, far, ret[12];};
++struct sheng_exc_record sheng_exc_ring[4];
++volatile uint32_t sheng_exc_count;
+ 
+ bool panic_on_exception_triage = false;
+ 
+@@ -957,9 +968,115 @@ exception_triage(
+ 		/* Note this may consume control flow if it decides the exception is unrecoverable. */
+ 		maybe_unrecoverable_exception_triage(exception, code);
+ 	}
++#ifdef MACH_BSD
++	/* Processes whose exceptions are dumped: launchd, plus the comma-separated names in exc-name. */
++	char sheng_exc_names[96] = "backboardd,chronod,liveactivitiesd";
++	PE_parse_boot_argn("exc-name", sheng_exc_names, sizeof(sheng_exc_names));
++	bool sheng_exc_match = false;
++	if (get_bsdtask_info(task)) {
++		const char *name = proc_best_name(get_bsdtask_info(task));
++		size_t length = strlen(name);
++		for (const char *at = sheng_exc_names; *at;) {
++			const char *end = strchr(at, ',');
++			size_t n = end ? (size_t)(end - at) : strlen(at);
++			if (n == length && !strncmp(at, name, n)) {
++				sheng_exc_match = true;
++			}
++			at += n + (end ? 1 : 0);
++		}
++	}
++	if (get_bsdtask_info(task) && (proc_pid(get_bsdtask_info(task)) == 1 || sheng_exc_match)) {
++		printf("sheng-exc: %s[%d] exception type=0x%x code=0x%llx subcode=0x%llx\n",
++		    proc_best_name(get_bsdtask_info(task)), proc_pid(get_bsdtask_info(task)),
++		    exception, (unsigned long long)code[0], codeCnt > 1 ? (unsigned long long)code[1] : 0ULL);
++#if __arm64__
++		arm_saved_state_t *ss = find_user_regs(thread);
++		if (ss != NULL) {
++			uint64_t pc = get_saved_state_pc(ss);
++			/* The boot log's copy (the message buffer wraps long before a late look at it): the last four, with the frame chain. */
++			{
++				struct sheng_exc_record *rec = &sheng_exc_ring[sheng_exc_count & 3];
++				*rec = (struct sheng_exc_record){};
++				strlcpy(rec->name, proc_best_name(get_bsdtask_info(task)), sizeof(rec->name));
++				rec->pid = (uint32_t)proc_pid(get_bsdtask_info(task));rec->type = (uint32_t)exception;
++				rec->pc = pc;rec->lr = get_saved_state_lr(ss);rec->far = get_saved_state_far(ss);rec->esr = get_saved_state_esr(ss);
++				uint64_t fp = get_saved_state_fp(ss);
++				for (unsigned i = 0; thread == current_thread() && i < 12 && fp && !(fp & 7); i++) {
++					uint64_t frame[2];
++					if (copyin((user_addr_t)fp, frame, sizeof(frame)) != 0) {
++						break;
++					}
++					rec->ret[i] = frame[1] & 0x00007fffffffffffULL;rec->frames = i + 1;
++					if (frame[0] <= fp) {
++						break;
++					}
++					fp = frame[0];
++				}
++				sheng_exc_count = sheng_exc_count + 1;
++			}
++			printf("sheng-exc: pc=0x%llx lr=0x%llx sp=0x%llx far=0x%llx esr=0x%x\n",
++			    pc, get_saved_state_lr(ss), get_saved_state_sp(ss), get_saved_state_far(ss), get_saved_state_esr(ss));
++			for (unsigned r = 0; r < 29; r += 4) {
++				printf("sheng-exc: x%u=0x%llx 0x%llx 0x%llx 0x%llx\n", r,
++				    get_saved_state_reg(ss, r), get_saved_state_reg(ss, r + 1),
++				    r + 2 < 29 ? get_saved_state_reg(ss, r + 2) : 0ULL, r + 3 < 29 ? get_saved_state_reg(ss, r + 3) : 0ULL);
++			}
++			uint32_t insn[8] = {};
++			if (copyin((user_addr_t)(pc - 16), insn, sizeof(insn)) == 0) {
++				printf("sheng-exc: insn@pc-16 %08x %08x %08x %08x | %08x %08x %08x %08x\n",
++				    insn[0], insn[1], insn[2], insn[3], insn[4], insn[5], insn[6], insn[7]);
++			}
++			/* What the fault address maps to: physical page, managed DRAM or not, cache attributes. */
++			extern ppnum_t pmap_find_phys(pmap_t, addr64_t);
++			extern unsigned int pmap_cache_attributes(ppnum_t);
++			extern boolean_t pmap_valid_page(ppnum_t);
++			ppnum_t pn = pmap_find_phys(get_task_pmap(task), get_saved_state_far(ss));
++			printf("sheng-exc: far page 0x%x managed=%d wimg=0x%x\n", pn, pn ? pmap_valid_page(pn) : -1,
++			    pn ? pmap_cache_attributes(pn) : 0);
++			if (thread == current_thread()) {
++				/* The attributes the MMU uses for this user address (PAR_EL1[63:56] is the MAIR encoding) and SCTLR_EL1. */
++				uint64_t par = 0, sctlr = 0, mair = 0;
++				__asm__ volatile ("at s1e0w, %3\n isb\n mrs %0, par_el1\n mrs %1, sctlr_el1\n mrs %2, mair_el1"
++				    : "=r"(par), "=r"(sctlr), "=r"(mair) : "r"(get_saved_state_far(ss)) : "memory");
++				printf("sheng-exc: par=0x%llx (attr 0x%llx) sctlr=0x%llx mair=0x%llx\n", par, par >> 56, sctlr, mair);
++				void sheng_dump_user_backtrace(const char *tag);
++				sheng_dump_user_backtrace("sheng-exc");
++			}
++		}
++#endif /* __arm64__ */
++	}
++#endif /* MACH_BSD */
+ 	return exception_triage_thread(exception, code, codeCnt, thread);
+ }
+ 
++#if __arm64__
++/* Print the current thread's user registers and frame-pointer chain (launchd bring-up diagnostics). */
++void sheng_dump_user_backtrace(const char *tag);
++void
++sheng_dump_user_backtrace(const char *tag)
++{
++	arm_saved_state_t *ss = find_user_regs(current_thread());
++	if (ss == NULL) {
++		return;
++	}
++	printf("sheng-ubt %s: pc=0x%llx lr=0x%llx sp=0x%llx fp=0x%llx x0=0x%llx x1=0x%llx x2=0x%llx\n", tag,
++	    get_saved_state_pc(ss), get_saved_state_lr(ss), get_saved_state_sp(ss), get_saved_state_fp(ss),
++	    get_saved_state_reg(ss, 0), get_saved_state_reg(ss, 1), get_saved_state_reg(ss, 2));
++	uint64_t fp = get_saved_state_fp(ss);
++	for (int i = 0; i < 32 && fp != 0 && (fp & 7) == 0; i++) {
++		uint64_t frame[2];
++		if (copyin((user_addr_t)fp, frame, sizeof(frame)) != 0) {
++			break;
++		}
++		printf("sheng-ubt %s: #%d fp=0x%llx ret=0x%llx\n", tag, i, fp, frame[1] & 0x00007fffffffffffULL);
++		if (frame[0] <= fp) {
++			break;
++		}
++		fp = frame[0];
++	}
++}
++#endif /* __arm64__ */
++
+ kern_return_t
+ bsd_exception(
+ 	exception_type_t        exception,
