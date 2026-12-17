@@ -532,6 +532,7 @@ extern "C" void tb710fu_bluetooth_probe(void);
 extern "C" void tb710fu_adsp_probe(void);
 extern "C" void tb710fu_battery_start(void);
 extern "C" int tb710fu_input_start(void);
+extern "C" int tb710fu_vhid_start(void);
 // IOKit's busy services while the registry is not quiet: the network configuration names interfaces only once IOKit is quiet (or after its
 // 240 s limit), and the TimeSync clock manager waits for quiet too, so a service whose matching never ends holds up the network, TimeSync
 // and everything waiting on them (macOS run28: en0 named after 240 s, WindowServer waiting on clocksyncd). Every 10 s for 10 minutes, while
@@ -631,6 +632,7 @@ void native_legacy_display_late_probe(void) {
     tb710fu_adsp_probe();
     tb710fu_battery_start();
     tb710fu_input_start();
+    tb710fu_vhid_start();
     IOService *display=pendingLegacyDisplay;if(!display){native_legacy_display_checkpoint();return;}pendingLegacyDisplay=nullptr;
     native_legacy_surface_status=OSKextLoadKextWithIdentifier("com.apple.iokit.IOSurface");
     // The IOSurface root service: iOS and iPadOS name it IOCoreSurfaceRoot; macOS leaves it unnamed, so its name is its class,

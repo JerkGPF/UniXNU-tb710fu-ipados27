@@ -414,6 +414,9 @@ compile_cpp(ROOT / 'kits/sheng/Tb710fuBacklight.cpp', OUT / 'Tb710fuBacklight.o'
 run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
      '--globalize-symbol=__GLOBAL__sub_I_Tb710fuBacklight.cpp',
      OUT / 'Tb710fuBacklight.o', OUT / 'Tb710fuBacklight.late.o'])
+# p144: minimal virtual HID keyboard/consumer device that sends Home to wake
+# and unlock the iPadOS lock screen and keeps the idle timer reset.
+compile_cpp(ROOT / 'kits/sheng/Tb710fuVhid.cpp', OUT / 'Tb710fuVhid.o')
 # The pinned core XNU build script force-loads
 # build/native-legacy-display/libNativeLegacyDisplay.late.a whenever
 # XNU_NATIVE_LEGACY_DISPLAY=1 and verifies its build-report.json directly.
@@ -422,14 +425,14 @@ archive.unlink(missing_ok=True)
 run(['xcrun', 'ar', 'rcs', archive, late, OUT / 'original-bindings.o', OUT / 'original-addresses.o',
      OUT / 'Tb710fuDisplayProbe.o', OUT / 'LegacyDisplaySupport27.o', gop_late,
      OUT / 'Tb710fuGopDisplayReport.o', OUT / 'Tb710fuLinkDefaults.o', OUT / 'Tb710fuBacklight.late.o',
-     OUT / 'KeyStoreProbe.o', keyevents_late, *input_objects])
+     OUT / 'Tb710fuVhid.o', OUT / 'KeyStoreProbe.o', keyevents_late, *input_objects])
 sources = [ROOT / 'drivers/GopFramebuffer/NativeLegacyDisplay.cpp', ROOT / 'drivers/GopFramebuffer/NativeLegacyRequest.h',
            ROOT / 'drivers/GopFramebuffer/NativeGOPPresenter.cpp', ROOT / 'drivers/GopFramebuffer/NativeGOPWire.h',
            ROOT / 'drivers/GopFramebuffer/NativeHalfCodes.h', ROOT / 'drivers/GopFramebuffer/NativeLatchSchedule.h',
            ROOT / 'drivers/GopFramebuffer/NativeScanReturn.h', ROOT / 'drivers/GopFramebuffer/NativeSnapshotPin.h',
            ROOT / 'drivers/GopFramebuffer/NativeTimedPresent.h', source,
            ROOT / 'scripts' / ABI_PATH.name, keystore_source, ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
-           ROOT / 'kits/sheng/Tb710fuBacklight.cpp']
+           ROOT / 'kits/sheng/Tb710fuBacklight.cpp', ROOT / 'kits/sheng/Tb710fuVhid.cpp']
 # The pinned GopFramebuffer revision (core component lock at 0c1bac3d) does
 # not carry every header listed above (e.g. NativeLatchSchedule.h); record the
 # files that actually exist so the kernel build's source_sha256 check passes.
