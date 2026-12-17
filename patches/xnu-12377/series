@@ -16,7 +16,6 @@ sheng-wifi-launchd-cache.patch
 sheng-bluetooth-runtime.patch
 sheng-wifi-association-event.patch
 sheng-main-thread-profile.patch
-sheng-cache-input-diagnostic.patch
 sheng-bluetooth-exit-diagnostic.patch
 zzzzzzzzzz-sheng-sigp-reinit-assert.patch
 sheng-appsync-runtime.patch
