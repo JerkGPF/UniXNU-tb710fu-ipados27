@@ -1,84 +1,9 @@
-# Initialise the IORegistry (and its locks) before IOKit consumes the device
-# tree. The last-kernel constructor that normally does this does not run on this
-# prelink/fileset port, so attachToParent's WLOCK spins on an all-zero lock and
-# the boot hangs silently inside IODeviceTreeAlloc.
+# Kept real IORegistry/boot-memory fixes for the prelinked iPadOS fileset.
+# Removed from the clean baseline: 0026/0027/0030/0033/0034/0035/0036/0037/
+# 0038/0039/0040/0041/0042 diagnostic step-markers and unrelated probes, and
+# 0057-0068 hand-ported sheng hunks now provided by patches/xnu-12377/series.
 0025-tb710fu-registry-init-before-iokit.patch
-# Step markers inside attachToParent so the entry probe can name the exact step
-# where the attach stalls (WLOCK, makeLink, or the per-entry recursive lock).
-0026-tb710fu-attach-step-markers.patch
-# step5 after PLOCK: separates "per-entry lock never acquired" from "property
-# table walk after the lock" (0026 showed step1..4 all print).
-0027-tb710fu-attach-step5-after-plock.patch
-# 2026-12-13: attachToParent prints enter and never returns even though 0025/0026
-# proved the global lock is taken and released (step1..step4 all print). The
-# likely cause is that the kernel is handed firmware-reserved memory as usable:
-# this board's ADT carries /chosen/darwinboot-memory-excluded (1024 B) but nothing
-# in the iPadOS profile reads it, so the boot allocator walks into reserved ranges
-# and corrupts live IOKit objects. 0028 is the macOS baseline's handling of that
-# property (verified: applies to the iPadOS tree, all hunks succeed); 0029 adds the
-# kern.boot_payload_memory report so the next boot can show what was given back.
 0028-tb710fu-window-memory-excluded-ranges.patch
 0029-tb710fu-payload-boot-memory-report.patch
-# step6/7/8 after PLOCK: step1..step5 all print on hardware, so the stall is the
-# property-table walk or the second WLOCK inside attachToChild.
-0030-tb710fu-attach-step6-8.patch
-# Surface the real failure: step1..step8 pass and the stall is inside
-# attachToChild, i.e. the SECOND take of gIORegistryLock. That is what an unusable
-# lock looks like when lck_grp_alloc_init/lck_attr_alloc_init returned NULL.
 0031-tb710fu-registry-lock-alloc-guard.patch
-# Take the second registry lock with a try-lock: attachToParent releases it and
-# attachToChild's blocking re-acquire is exactly where the boot stops.
 0032-tb710fu-attachToChild-trylock.patch
-# Self-test the lock at init: try-lock cannot spin, so if attachToChild still hangs
-# the lock is unusable rather than contended. The panic text names which.
-0033-tb710fu-registry-lock-selftest.patch
-# 0033 proved the lock is fine at init; the try-lock cannot spin, so what is left is
-# makeLink -- the only unobserved code in the attach path.
-0034-tb710fu-makeLink-steps.patch
-# IOKit reaches makeLink's last marker and stops on a plain pointer store, which
-# only hangs if the memory is not normally accessible. Probe the heap before use.
-0035-tb710fu-heap-writability-probe.patch
-# Memory, the lock and makeLink are all ruled out; instrument attachToChild's own body
-# completely in one pass (7 markers) instead of one point per build.
-0036-tb710fu-attachToChild-steps.patch
-# ADT verified well-formed offline; the stall is in how it is addressed. Name the
-# entry/region that SecureDTGetProperty chokes on.
-0037-tb710fu-dt-lookup-bounds.patch
-# ADT addressing verified sane by 0037; instrument the per-property loop body instead.
-0038-tb710fu-makeref-loop-steps.patch
-# setObject succeeded (mt4); mark the release/branch tail of the same loop body.
-0039-tb710fu-makeref-tail-steps.patch
-# Console mirrored into the ramoops zone: a one-line reporter cannot show history, so
-# a hang needs a persistent ring that survives a reset.
-0040-tb710fu-ramoops-console.patch
-# 26 probes restored; last marker link_step3. Cover the two regions with no markers:
-# makeLink's tail (io_step4, after the pointer store) and IODeviceTreeAlloc's close-out
-# (io1..io9). One build covers every remaining statement before ConfigureIOKit.
-0041-tb710fu-alloc-tail-steps.patch
-# io6 is reached, io7 is not: mark every statement in between (io10..io15) and let
-# the loop head report the node name, so the next boot names the exact node whose
-# interrupt mapping (the first phandle consumer in the kernel) stalls.
-0042-tb710fu-interrupt-map-steps.patch
-# Every port teardown traps in the dPAC check of struct ipc_object labels, so a
-# kernel thread cannot be released at all (IOConfigThread is the first to exit).
-# Same-OS reference (UniXNU-sheng) SMP fixes missing from our 0009 / gpu-abi 0004:
-# secondary CPU_ON writes back ResetHandlerData + const_boot_args to PoC, and a started
-# core recovers from a leaked SIGPdisabled (missed self-IPI).
-0057-tb710fu-smp-sheng-dcache.patch
-0058-tb710fu-smp-sheng-sigp-recover.patch
-0059-tb710fu-smp-sheng-amp.patch
-0060-tb710fu-smp-sheng-sigp-reinit-assert.patch
-# 2026-12-17: port the rest of sheng's iPadOS 27 bring-up fixes (same OS 24A446):
-# Darwin 26 libsystem's 0x100-byte posix_spawnattr layout (without this, the kernel reads the
-# kqworkloop limits from the wrong offsets and every daemon is killed for too many kqworkloops),
-# built-in PE_builtin_boot_args parsing, bindfs file-ID/vget for LaunchServices, hw.pagesize in
-# sandboxes, 4K-kernel 16K-fixup dyld pager + source release, 16-bit ASID and RT/WCOMB memory
-# attributes, and the exit/exception diagnostics for SpringBoard/backboardd/chronod.
-0061-tb710fu-smp-sheng-darwin26-posix-spawn.patch
-0062-tb710fu-smp-sheng-builtin-bootargs.patch
-0063-tb710fu-smp-sheng-bindfs-fileid.patch
-0064-tb710fu-smp-sheng-hw-pagesize-mwl.patch
-0065-tb710fu-smp-sheng-asid-wimg-tlb.patch
-0066-tb710fu-smp-sheng-dyld-pager-16k.patch
-0067-tb710fu-smp-sheng-exit-triage.patch
-0068-tb710fu-smp-sheng-gpu-sandbox-grants.patch

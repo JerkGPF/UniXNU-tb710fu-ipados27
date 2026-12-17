@@ -35,7 +35,6 @@ WEAK volatile uint32_t native_ufs_irq_mode;
 WEAK volatile uint32_t native_ufs_list_mode;
 WEAK volatile uint64_t native_ufs_irqs;
 WEAK volatile uint64_t native_ufs_irq_sleeps;
-WEAK uint64_t sheng_sb_wait_tid;
 
 WEAK int native_ufs_dme_get(uint32_t, uint32_t, uint32_t *) { return -1; }
 WEAK void native_ufs_set_spin(uint32_t) {}
@@ -43,12 +42,6 @@ WEAK void native_ufs_set_zero_copy(int) {}
 WEAK int native_ufs_store_write_cached(uint64_t, uint32_t, const void *) { return -1; }
 WEAK const void *sheng_touch_trace_freeze(uint32_t *total) { if (total) *total = 0; return 0; }
 
-WEAK int (*sheng_pmu_fixup)(void *);
-WEAK void (*sheng_sb_wait_hook)(unsigned, uint64_t, unsigned, int, uint32_t);
-WEAK void (*sheng_unnest_hook)(uint64_t, uint64_t);
-WEAK void (*sheng_user_exit_hook)(int, int, uint32_t, uint64_t, const char *, const char *);
-WEAK void (*sheng_user_fault_hook)(int, const int64_t *, unsigned);
-WEAK void (*arm64_platform_sleep_hook)(int);
 
 WEAK unsigned native_legacy_request_layout[6] = {17, 81, 984, 996, 1008, 2944};
 

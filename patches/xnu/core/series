@@ -1,70 +1,27 @@
-# TB710FU device XNU patches for xnu-12377.121.6, in application order.
+# TB710FU hardware XNU patches kept in the clean iPadOS 27 baseline.
+# Applied AFTER arch + pre-os + os + sheng ipados27 series.
 #
-# These apply AFTER arch + pre-os + os profile patches (board.toml patch_series
-# puts "device:patches/xnu/core/series" last), which is what makes them usable:
-# the os profile's zzz-boot-progress.patch already rewrites bsd_init.c,
-# kern_exec.c, kern_exit.c, serial_console.c and pe_kprintf.c.
-#
-# Three patches from the previous port are intentionally NOT listed:
-#   0001-tb710fu-gate-owner-authenticated-open   vfs_syscalls.c  (macOS owner gate)
-#   0002-tb710fu-gate-optional-exit-trace        kern_exit.c     (macOS gate)
-#   0010-tb710fu-macos27-services                bsd_init.c, kern_exec.c (macOS only)
-# They are macOS-only by construction and have no meaning under the iOS ABI.
-#
-# 0005 and 0007 ARE listed: they are the CDC console, and on this board that is
-# the only way to see kernel output (there is no physical UART). 0005 was
-# rewritten against the tree this profile produces (see its header); 0007
-# applies unchanged.
-#
-# Verified on a copy of the prepared tree, in this order: every patch applies,
-# and afterwards
-#   osfmk/kern/stack.c:162        unixnu_kernel_stack_shift   (prelink reviewed site)
-#   bsd/kern/bsd_init.c:798       native_source_storage_start (root mount)
-#   bsd/kern/bsd_init.c:797       tb710fu_cdc_start           (console before vfsinit)
-0003-tb710fu-kernel-stack-alignment.patch
+# Superseded by the same-OS UniXNU-sheng series (removed from this clean list):
+#   0003 stack alignment, 0006 source-storage start, 0007 cdc start,
+#   0011 user-va-pmap, 0056 boot-watchdog-policy, plus our hand-ported 0057-0068.
+# Dropped macOS-only / conflicting optional patches:
+#   0016 kev-post-large-mbuf, 0022 audio-hal-mount.
+# Hardware/boot fixes kept below:
 0004-native-4k-bootstrap-pool-9g.patch
 0005-tb710fu-cdc-kernel-log-tap.patch
-0006-tb710fu-source-storage-start.patch
-0007-tb710fu-cdc-start.patch
 0008-tb710fu-prelink-overlap-no-hint.patch
 0009-tb710fu-smp-secondary-reset-vector.patch
-0011-tb710fu-macos-user-va-pmap.patch
 0012-tb710fu-lockdown-mode-state-public.patch
 0013-tb710fu-macos-desiredvnodes.patch
 0014-tb710fu-panic-cdc-persist.patch
 0015-tb710fu-watchdogd-critical-exit.patch
-0016-tb710fu-kev-post-large-mbuf.patch
 0017-tb710fu-vmm-present-proc-filter.patch
 0018-tb710fu-macos-pageout-balance.patch
 0019-tb710fu-macos-idle-compressor.patch
 0020-tb710fu-memorystatus-clean-warn.patch
 0021-tb710fu-adhoc-library-validation.patch
-0022-tb710fu-audio-hal-mount.patch
-# Port teardown traps in the dPAC checks of ipc_object/ipc_space, so no kernel
-# thread can be released (IOConfigThread is the first to exit).
 0046-tb710fu-ipc-label-no-dpac.patch
-# Every dPAC check traps on this platform; disable the keys so pac*/aut* are NOPs
-# instead of patching each site (IPC release path, see 0046 for the evidence).
 0047-tb710fu-pac-keys-off.patch
-# The prelinker redirects calls from the original iPadOS kexts into kernel functions it
-# could not pair; this turns that stub from a panic into a log line plus a 0 return, so the
-# boot past it is visible in the UFS log (see the header of 0046 for the same reasoning
-# applied to the dPAC checks). p90's kernel.json names the one remaining target
-# (0xfffffe000ad94128 = thread_get_kernel_stack); the matching fix is a reviewed identity
-# in scripts/prelink-tb710fu-kernel.py, not a kernel patch.
 0048-tb710fu-fileset-stub-return.patch
-# p97 proved launchd reaches EL0 and its first synchronous exception panics in the EL0
-# vector at LOAD_USER_PCB's AUTDA: 0047's locore.s hunks (keep SCTLR PAC keys off in the
-# EL0 vector and ERET path) were dropped when b343569 fixed its comment, so the vector
-# re-enabled all four PAC keys and authenticated the untagged upcb pointer. Restore them.
 0054-tb710fu-pac-keys-off-vector.patch
-# p99/p100 pass exec and reach userland, so the 0050-0053 exec/wake trace flood is removed
-# (it filled the 128 KiB message ring and evicted the launchd/Data boot messages). Keep only
-# the panic text copy + early UFS flush from 0053 for future panics.
 0055-tb710fu-panic-text-flush.patch
-
-# TB710FU: BootWatchdogPolicy.c (source-storage archive) implements disable-watchdogd=1,
-# lite=1, disable-jobs, setup. With BootProgress off (XNU_BOOT_PROGRESS=0) nothing called
-# it, so watchdogd stayed enabled and spindump SIGKILLed the user session ~10 min into
-# boot. Apply the launchd job policy after the Data mount, before init is exec'd.
-0056-tb710fu-boot-watchdog-policy.patch

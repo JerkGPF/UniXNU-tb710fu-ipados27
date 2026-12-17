@@ -35,26 +35,14 @@ patch_series = [
   # power hook (not a macOS-only patch), so it is kept in the minimal OS stack.
   "device:patches/pre-os/series",
   "os:patches/xnu/series",
-  # The device patches apply LAST, after the OS profile: zzz-boot-progress
-  # rewrites bsd_init.c / kern_exec.c / kern_exit.c / serial_console.c /
-  # pe_kprintf.c, so anything touching those files must come after it. This
-  # series was missing entirely, which is why _unixnu_kernel_stack_shift was
-  # absent and prelink's reviewed site rejected the build, and why
-  # native_source_storage_start was never called (no root mount).
+  # Clean baseline: use the complete, ordered same-OS iPadOS 27 bring-up series
+  # from UniXNU-sheng (applied after OS profile, before TB710FU board fixes).
+  "device:patches/xnu-12377/series",
+  # TB710FU hardware/boot fixes remain last so they see the sheng-patched tree.
   "device:patches/xnu/core/series",
-  # SM8650 secondary-CPU stability: flush cpu_ttep to PoC before PSCI CPU_ON.
-  # Only 0004 from gpu-abi (the other six conflict with darwin26-syscalls on
-  # iPadOS 27). Without this, smp=1 secondary bring-up reads a stale/zero TTBR1
-  # and resets the SoC ~6 s into boot, before bsd_init/CDC. Requires
-  # -DXNU_TB710FU_GPU_ABI=1 in the defconfig. git-apply-checked 2026-12-12.
-  "device:patches/xnu/gpu-abi/series-smp-only",
-  # Early-crash diagnostic: map injected __KDIAG (RX) and __KDATRW (RW-NX)
-  # before the TTBR1 switch so the reporter can both execute and write its
-  # state/stack after the switch, and draw crash ESR/FAR/ELR. Looked up by
-  # segment name; a kernel without the pair behaves as before.
-  "device:patches/xnu/core/series-diag-only",
+  # Start the independent CDC log transport at the head of kernel_bootstrap_thread.
   "device:patches/xnu/core/series-cdc-early",
-  # Registry locks must exist before IODeviceTreeAlloc attaches nodes.
+  # Kept real IORegistry/boot-memory fixes only (no diagnostic step markers).
   "device:patches/xnu/core/series-registry-init",
 ]
 # Storage stack: sheng's iOS-ABI path. build-sheng-source-storage.py bundles
@@ -269,12 +257,15 @@ size_mib = 95
 # FIRST-LIGHT: the bundle is produced by the storage archive during the kernel
 # build (CI). This diagnostic payload panics before any mount, so it does
 # not need kernel.macho.vroot; restore this line for a real boot.
-# root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
-# iPadOS 27 (24A446) boot-args = verified TB710FU hardware layer (main fa3f7b0)
-# + official sheng iPadOS27 OS semantics. macOS-only args removed:
-#   apfs-boot-shim / fb-half / gpu-bundle-system / gpu-stock-dvfs / battery /
-#   acm_fastsim / vmm-hide / vm_compression_limit / kc-segment-release /
-#   timebase-hz / sched_preemption_disable_debug_mode / interrupt-masked-debug-mode
+root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
+# iPadOS 27 (24A446) boot-args = verified TB710FU hardware layer
+# + official sheng iPadOS 27 OS semantics. Clean baseline restores the
+# reference board timing/prelink args required by UniXNU-tb710fu BOOT_ARGS.md:
+#   timebase-hz=24000000, kc-segment-release=0,
+#   sched_preemption_disable_debug_mode=0, interrupt-masked-debug-mode=0.
+# Remaining macOS-only args stay removed: apfs-boot-shim / fb-half /
+#   gpu-bundle-system / gpu-stock-dvfs / battery / acm_fastsim / vmm-hide /
+#   vm_compression_limit.
 # Added for iPadOS: appsync / offline-mobile-graphics / touch-hid / keyboard /
 #   fb-gpu / fb-bgra / usb / -v ; kern.maxvnodes 65536 -> 82944 (5 GiB window).
 kernel_args = [
@@ -284,6 +275,10 @@ kernel_args = [
   "kt_fixed_zones=120",
   "-no_slto_panic",
   "use_contiguous_hint=0",
+  "timebase-hz=24000000",
+  "kc-segment-release=0",
+  "sched_preemption_disable_debug_mode=0",
+  "interrupt-masked-debug-mode=0",
   "native-source-storage=1",
   "tb710fu-cdc=1",
   # ramoops: mirror the console into the stock Android ramoops console zone
