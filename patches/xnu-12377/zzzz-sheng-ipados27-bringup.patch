@@ -1213,7 +1213,7 @@ index 51fdc9d..8f83d0a 100644
 + * 4K kernel gives user pmaps four-level tables with a 47-bit range; TTBR1 keeps T1SZ_BOOT.
 + */
 +#if defined(BCM2837) && !defined(__ARM_16K_PG__) && defined(__arm64e__)
-+#define T0SZ_USER 17ULL
++#define T0SZ_USER T0SZ_BOOT
 +#else
 +#define T0SZ_USER T0SZ_BOOT
 +#endif
